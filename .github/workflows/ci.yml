@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main, vengeful-snake]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: Static validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate composite action metadata
+        run: |
+          set -euo pipefail
+          tool=/tmp/action-validator
+          curl -fsSL --retry 3 -o "$tool" \
+            https://github.com/mpalmer/action-validator/releases/download/v0.9.0/action-validator_linux_amd64
+          echo "9f42f94fca5b8d04c13bccfbb331104b37a9250650d89ae58dc888d46206f9b9  $tool" | sha256sum -c -
+          chmod +x "$tool"
+          "$tool" action.yml
+
+      - name: Lint workflow files
+        run: |
+          set -euo pipefail
+          dir=/tmp/actionlint
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/actionlint.tgz" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $dir/actionlint.tgz" | sha256sum -c -
+          tar -xzf "$dir/actionlint.tgz" -C "$dir"
+          "$dir/actionlint" -verbose
+
+      - name: ShellCheck
+        run: |
+          set -euo pipefail
+          dir=/tmp/shellcheck
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/shellcheck.tar.gz" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
+          echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  $dir/shellcheck.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/shellcheck.tar.gz" -C "$dir"
+          "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
+            scripts/run-axiom.sh scripts/lib/exit_projection.sh tests/test_exit_projection.sh scripts/validate.sh
+
+      - name: Bash syntax
+        run: |
+          set -euo pipefail
+          bash -n scripts/run-axiom.sh
+          bash -n scripts/lib/exit_projection.sh
+          bash -n tests/test_exit_projection.sh
+          bash -n scripts/validate.sh
+
+      - name: Unit tests
+        run: bash tests/test_exit_projection.sh
+
+  smoke:
+    name: Smoke run pinned Axiom release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [static]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create SHA-1 fixture subject and proposals document
+        run: |
+          set -euo pipefail
+          # This repository itself uses SHA-256 git objects (64-hex HEAD). Axiom
+          # propositions schema v2 requires a 40-hex SHA-1 subject commit, so the
+          # smoke run uses a small SHA-1 fixture checkout as the subject.
+          subject_dir="$GITHUB_WORKSPACE/.axiom-ci/subject"
+          mkdir -p "$subject_dir"
+          git -C "$subject_dir" init -q --object-format=sha1
+          git -C "$subject_dir" config user.name "axiom-ci-smoke"
+          git -C "$subject_dir" config user.email "axiom-ci-smoke@users.noreply.github.com"
+          printf 'proc smoke*(x: int): int = x\n' > "$subject_dir/smoke.nim"
+          git -C "$subject_dir" add smoke.nim
+          git -C "$subject_dir" commit -qm "sha1 fixture subject"
+          subject_commit="$(git -C "$subject_dir" rev-parse HEAD)"
+          [[ "$subject_commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::fixture subject HEAD is not 40-hex"; exit 1; }
+          python3 - "$subject_commit" <<'PY'
+          import json, os, sys
+          subject_commit = sys.argv[1]
+          doc = {
+              "schema_version": 2,
+              "subject": {
+                  "repository": os.environ["GITHUB_REPOSITORY"],
+                  "commit": subject_commit,
+              },
+              "agent": {"id": "axiom-ci-smoke", "version": "0.1.0"},
+              "propositions": [
+                  {
+                      "id": "smoke-1",
+                      "target": "smoke::smoke",
+                      "logic": "axiom-ir-v1",
+                      "expression": "true",
+                  }
+              ],
+          }
+          with open(".axiom-ci/proposals.json", "w", encoding="utf-8") as f:
+              json.dump(doc, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Install Axiom runtime dependency (libpcre3)
+        run: |
+          set -euo pipefail
+          # Core's documented runtime includes libpcre3 (runtime dlopen
+          # dependency). The Action does not provision a runtime; this smoke
+          # job installs the one missing package on the hosted runner image.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpcre3
+
+      - name: Run Axiom composite action
+        id: run-axiom
+        uses: ./
+        continue-on-error: true
+        with:
+          axiom-release-tag: v0.7.1
+          proposals-path: .axiom-ci/proposals.json
+          subject-path: .axiom-ci/subject
+          artifact-name: axiom-diagnostic-smoke
+
+      - name: Assert smoke outputs
+        env:
+          EXIT_CODE: ${{ steps.run-axiom.outputs.exit-code }}
+          VERDICT: ${{ steps.run-axiom.outputs.verdict }}
+          REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
+        run: |
+          set -euo pipefail
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          test -n "$EXIT_CODE"
+          test -n "$VERDICT"
+          case "$VERDICT" in
+            PASS|VERIFICATION_FAILURE|INTERNAL_ERROR|INVALID_INPUT|NOT_CURRENT) ;;
+            *) echo "::error::unexpected verdict projection: $VERDICT"; exit 1 ;;
+          esac
+          case "$EXIT_CODE" in
+            0|1)
+              test -n "$REPORT_PATH" || { echo "::error::state path missing for exit $EXIT_CODE"; exit 1; }
+              test -f "$REPORT_PATH" || { echo "::error::state file missing: $REPORT_PATH"; exit 1; }
+              ;;
+          esac
+          test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
+          test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
+          cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"

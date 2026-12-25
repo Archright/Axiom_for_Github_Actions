@@ -1,0 +1,75 @@
+# Axiom GitHub Integration
+
+A thin GitHub integration layer for [Axiom](https://github.com/Archright/Axiom) verification.
+
+This repository owns **platform integration only**: it verifies a pinned official Axiom
+release, runs the bundled `ax` binary, projects Axiom's own exit state into a GitHub
+diagnostic surface, and never decides a verification verdict of its own.
+
+Axiom Core (`Archright/Axiom`) remains the single verification authority. See
+[`docs/architecture.md`](docs/architecture.md) for the responsibility boundary and
+[`docs/integration-contract.md`](docs/integration-contract.md) for what is and is not
+contracted today.
+
+## Status
+
+This is an **architecture and minimal skeleton** stage. The repository contains:
+
+- `action.yml` — a Composite Action entry point.
+- `scripts/run-axiom.sh` — the verification/execution wrapper, with a pure
+  `scripts/lib/exit_projection.sh` library and `scripts/validate.sh` local checks.
+- `.github/workflows/ci.yml` — static validation and a live smoke run against the
+  pinned official release.
+- `docs/` — architecture, integration contract, and the Composite Action ADR.
+
+The Action exposes **only** interfaces that are real and verified against the official
+Axiom v0.7.1 release:
+
+| Input | Purpose |
+|---|---|
+| `axiom-release-tag` | Official Axiom release tag (`vX.Y.Z`). |
+| `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
+| `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
+| `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
+
+| Output | Meaning |
+|---|---|
+| `exit-code` | Exact `ax prove` process exit code (`0`/`1`/`2`/`3`/`4`). |
+| `verdict` | Mechanical projection of `exit-code` (`PASS` / `VERIFICATION_FAILURE` / `INTERNAL_ERROR` / `INVALID_INPUT` / `NOT_CURRENT` / `UNKNOWN`). Exit `1` collapses Core's `FAIL`/`BLOCKED`/`INCONCLUSIVE`; it is not an independent Core verdict. |
+| `report-path` | Path to the persisted proof-state copy in the diagnostic directory, if produced. |
+
+The wrapper maps the exit code mechanically (`0`→`PASS`, `1`→`VERIFICATION_FAILURE`,
+`2`→`INTERNAL_ERROR`, `3`→`INVALID_INPUT`, `4`→`NOT_CURRENT`, anything else→`UNKNOWN`)
+and never upgrades `UNKNOWN`/unsupported to success.
+
+## What this Action does not do
+
+- It does **not** implement Checks API annotations, a GitHub App, a SaaS service, a
+  dashboard, or a server.
+- It does **not** re-implement or override Axiom's verdicts. `runOutcome.verdict` is
+  authoritative; `gateVerdict` is a serialization projection.
+- It does **not** bind a PR head/merge SHA dynamically into a proposals document.
+  Axiom propositions schema v2 requires a full 40-hex SHA-1
+`subject.commit`; a subject checkout using SHA-256 git object format (64-hex
+HEAD) is rejected fail-closed with an explicit adapter error.
+- It does **not** claim Evidence Bundle / portable certificate support; that surface is
+  not part of the official v0.7.1 distribution.
+
+## Layout
+
+```
+README.md
+action.yml
+scripts/run-axiom.sh
+scripts/validate.sh
+scripts/lib/exit_projection.sh
+tests/test_exit_projection.sh
+.github/workflows/ci.yml
+docs/architecture.md
+docs/integration-contract.md
+docs/adr/0001-composite-action.md
+```
+
+## License
+
+Apache-2.0. See `LICENSE`.
