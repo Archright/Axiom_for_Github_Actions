@@ -152,7 +152,7 @@ as a Core prerequisite and a documented limitation.
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: four inputs, three outputs, one
+- **`action.yml`** — Composite Action metadata: five inputs, three outputs, one
   bash step plus the pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
@@ -217,7 +217,12 @@ as a Core prerequisite and a documented limitation.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
-   A real, non-fixture subject remains open until Core P1/P3 land.
+   **Done for a real public SHA-1 subject**: CI `real-subject` job verifies
+   `iftech/nim-libp2p@d9e8769c…` against the bundle-pinned
+   `SPEC-LIBP2P-BV-SLICE` overlay (`libp2p/utils/bytesview.nim` blob
+   `e5c73a4f…`), producing exit 1 / `INCONCLUSIVE` with a CAPABLE proposition
+   and `SPEC-LIBP2P-BV-SLICE` unit block. Dynamic per-PR subject binding and
+   runtime provisioning remain Core prerequisites (P1/P3).
 4. **Supply-chain and compatibility verification**: immutable release and
    attestation-policy checks, pinned caller reference, platform extension (e.g.
    linux-arm64, macOS) behind explicit interface review. Attestation policy and

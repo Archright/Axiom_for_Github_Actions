@@ -157,3 +157,102 @@ jobs:
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
           test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
           cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
+
+  real-subject:
+    name: Real public SHA-1 subject verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [static]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout real public SHA-1 subject at the bundle-pinned commit
+        run: |
+          set -euo pipefail
+          # The v0.7.1 release bundle's committed spec
+          # config/spec/nim_libp2p_bytesview_slice.json pins
+          # libp2p/utils/bytesview.nim to blob sha256 e5c73a4f... at
+          # iftech/nim-libp2p@d9e8769c3c989fc7dc78182b1358f60c85f14238.
+          subject_dir="$GITHUB_WORKSPACE/.axiom-ci/real-subject"
+          mkdir -p "$subject_dir"
+          git -C "$subject_dir" init -q --object-format=sha1
+          git -C "$subject_dir" remote add origin https://github.com/iftech/nim-libp2p
+          git -C "$subject_dir" fetch -q --depth=1 origin d9e8769c3c989fc7dc78182b1358f60c85f14238
+          git -C "$subject_dir" checkout -q FETCH_HEAD
+          subject_commit="$(git -C "$subject_dir" rev-parse HEAD)"
+          [ "$subject_commit" = "d9e8769c3c989fc7dc78182b1358f60c85f14238" ] \
+            || { echo "::error::unexpected subject HEAD $subject_commit"; exit 1; }
+
+      - name: Create proposals document for the pinned subject
+        run: |
+          set -euo pipefail
+          mkdir -p .axiom-ci
+          python3 - <<'PY'
+          import json
+          doc = {
+              "schema_version": 2,
+              "subject": {
+                  "repository": "iftech/nim-libp2p",
+                  "commit": "d9e8769c3c989fc7dc78182b1358f60c85f14238",
+              },
+              "agent": {"id": "axiom-ci-real-subject", "version": "0.1.0"},
+              "propositions": [
+                  {
+                      "id": "bv-slice-toopenarray",
+                      "specId": "SPEC-LIBP2P-BV-SLICE",
+                      "target": "libp2p/utils/bytesview.nim::toOpenArray",
+                      "source_location": {"file": "libp2p/utils/bytesview.nim", "line": 18},
+                      "explanation": "real public SHA-1 subject verification",
+                  }
+              ],
+          }
+          with open(".axiom-ci/real-proposals.json", "w", encoding="utf-8") as f:
+              json.dump(doc, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpcre3
+          # Core's documented runtime includes Z3 4.13.3. Pin the official
+          # release binary by checksum (same asset/checksum Core CI uses).
+          curl -fsSL --retry 3 -o /tmp/z3.zip \
+            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
+          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
+          unzip -q -o /tmp/z3.zip -d /tmp/z3
+          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
+          z3 --version
+
+      - name: Run Axiom composite action on the real subject
+        id: run-axiom
+        uses: ./
+        continue-on-error: true
+        with:
+          axiom-release-tag: v0.7.1
+          proposals-path: .axiom-ci/real-proposals.json
+          subject-path: .axiom-ci/real-subject
+          subject-repository: iftech/nim-libp2p
+          artifact-name: axiom-diagnostic-real-subject
+
+      - name: Assert real-subject outputs
+        env:
+          EXIT_CODE: ${{ steps.run-axiom.outputs.exit-code }}
+          VERDICT: ${{ steps.run-axiom.outputs.verdict }}
+          REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
+        run: |
+          set -euo pipefail
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          test "$EXIT_CODE" = "1"
+          test "$VERDICT" = "VERIFICATION_FAILURE"
+          test -n "$REPORT_PATH"
+          test -f "$REPORT_PATH"
+          jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-BV-SLICE"' "$REPORT_PATH" >/dev/null
+          jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$REPORT_PATH" >/dev/null
+          jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$REPORT_PATH" >/dev/null
+          jq -e '.display.propositions[0].verification.attempted == true' "$REPORT_PATH" >/dev/null
+          cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
