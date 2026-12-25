@@ -68,11 +68,13 @@ Axiom Core's exit mapping (`src/cli/cli_outcome.nim`):
 
 ### 1.4 Action interface
 
-Inputs: `axiom-release-tag`, `proposals-path`, `artifact-name`.
+Inputs: `axiom-release-tag`, `proposals-path`, `subject-path`, `artifact-name`.
 Outputs: `exit-code`, `verdict`, `report-path`.
 
-`proposals-path` is workspace-relative and must not escape the workspace. State
-and proposals copies live outside the subject tree; the subject checkout is not
+`proposals-path` and `subject-path` are workspace-relative and must not escape
+the workspace. Subject identity is the 40-hex SHA-1 HEAD of `subject-path`
+(default: workspace root); a SHA-256 checkout is rejected fail-closed. State and
+proposals copies live outside the subject tree; the subject checkout is not
 modified by the Action.
 
 ### 1.5 Diagnostic artifact

@@ -75,11 +75,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Generate proposals document for the checked-out commit
+      - name: Create SHA-1 fixture subject and proposals document
         run: |
           set -euo pipefail
-          mkdir -p .axiom-ci
-          subject_commit="$(git rev-parse HEAD)"
+          # This repository itself uses SHA-256 git objects (64-hex HEAD). Axiom
+          # propositions schema v2 requires a 40-hex SHA-1 subject commit, so the
+          # smoke run uses a small SHA-1 fixture checkout as the subject.
+          subject_dir="$GITHUB_WORKSPACE/.axiom-ci/subject"
+          mkdir -p "$subject_dir"
+          git -C "$subject_dir" init -q --object-format=sha1
+          git -C "$subject_dir" config user.name "axiom-ci-smoke"
+          git -C "$subject_dir" config user.email "axiom-ci-smoke@users.noreply.github.com"
+          printf 'proc smoke*(x: int): int = x\n' > "$subject_dir/smoke.nim"
+          git -C "$subject_dir" add smoke.nim
+          git -C "$subject_dir" commit -qm "sha1 fixture subject"
+          subject_commit="$(git -C "$subject_dir" rev-parse HEAD)"
+          [[ "$subject_commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::fixture subject HEAD is not 40-hex"; exit 1; }
           python3 - "$subject_commit" <<'PY'
           import json, os, sys
           subject_commit = sys.argv[1]
@@ -93,7 +104,7 @@ jobs:
               "propositions": [
                   {
                       "id": "smoke-1",
-                      "target": "scripts/run-axiom.sh::main",
+                      "target": "smoke::smoke",
                       "logic": "axiom-ir-v1",
                       "expression": "true",
                   }
@@ -111,6 +122,7 @@ jobs:
         with:
           axiom-release-tag: v0.7.1
           proposals-path: .axiom-ci/proposals.json
+          subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
 
       - name: Assert smoke outputs

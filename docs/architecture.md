@@ -133,7 +133,12 @@ as a Core prerequisite and a documented limitation.
 ### 4.4 Subject identity
 
 - The subject is the checked-out repository (`GITHUB_REPOSITORY`) at
-  `git rev-parse HEAD` in the workspace.
+  `git rev-parse HEAD` in the subject checkout (`subject-path`, default workspace
+  root).
+- Axiom propositions schema v2 requires a 40-hex SHA-1 `subject.commit`. A
+  SHA-256 git checkout (64-hex HEAD) is rejected fail-closed with an explicit
+  adapter error; this repository itself uses SHA-256 objects, so smoke tests use
+  a SHA-1 fixture subject checkout.
 - For `pull_request`, GitHub sets `GITHUB_SHA` and the default checkout to the
   PR merge commit (`refs/pull/N/merge`), not `github.event.pull_request.head.sha`.
   For `merge_group`, `GITHUB_SHA` is the merge group SHA. The adapter documents
@@ -147,7 +152,7 @@ as a Core prerequisite and a documented limitation.
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: three inputs, three outputs, one
+- **`action.yml`** — Composite Action metadata: four inputs, three outputs, one
   bash step plus the pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/

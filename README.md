@@ -29,6 +29,7 @@ Axiom v0.7.1 release:
 |---|---|
 | `axiom-release-tag` | Official Axiom release tag (`vX.Y.Z`). |
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
+| `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 
 | Output | Meaning |
@@ -48,7 +49,9 @@ and never upgrades `UNKNOWN`/unsupported to success.
 - It does **not** re-implement or override Axiom's verdicts. `runOutcome.verdict` is
   authoritative; `gateVerdict` is a serialization projection.
 - It does **not** bind a PR head/merge SHA dynamically into a proposals document.
-  Axiom Core currently requires `subject.commit` to match the declared exact commit.
+  Axiom propositions schema v2 requires a full 40-hex SHA-1
+`subject.commit`; a subject checkout using SHA-256 git object format (64-hex
+HEAD) is rejected fail-closed with an explicit adapter error.
 - It does **not** claim Evidence Bundle / portable certificate support; that surface is
   not part of the official v0.7.1 distribution.
 

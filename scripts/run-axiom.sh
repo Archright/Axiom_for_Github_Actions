@@ -92,15 +92,34 @@ esac
 PROPOSALS_SRC="$WORKSPACE/$PROPOSALS_INPUT"
 [ -f "$PROPOSALS_SRC" ] || fail "proposals file not found in workspace: $PROPOSALS_INPUT"
 
+# Optional subject checkout path (workspace-relative, default workspace root).
+SUBJECT_INPUT="${INPUT_SUBJECT_PATH:-.}"
+case "$SUBJECT_INPUT" in
+  ''|/*|..|../*|*/..|*/../*) fail "subject-path must be a non-empty workspace-relative path without '..'" ;;
+esac
+case "$SUBJECT_INPUT" in
+  *$'\n'*|*$'\r'*) fail "subject-path must not contain newlines" ;;
+esac
+SUBJECT_DIR="$WORKSPACE/$SUBJECT_INPUT"
+[ -d "$SUBJECT_DIR" ] || fail "subject-path directory not found: $SUBJECT_INPUT"
+SUBJECT_DIR="$(cd "$SUBJECT_DIR" && pwd -P)"
+case "$SUBJECT_DIR/" in
+  "$WORKSPACE"/*) ;;
+  *) fail "subject-path resolves outside the workspace: $SUBJECT_INPUT" ;;
+esac
+
 # Subject identity is the checked-out commit. For pull_request events the default
 # checkout is the PR merge commit, not the PR head SHA (github.event.pull_request.head.sha).
 SUBJECT_REPOSITORY="${GITHUB_REPOSITORY:-}"
 [ -n "$SUBJECT_REPOSITORY" ] || fail "GITHUB_REPOSITORY is not set"
 [[ "$SUBJECT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
   || fail "GITHUB_REPOSITORY is not an owner/repo slug: '$SUBJECT_REPOSITORY'"
-SUBJECT_COMMIT="$(git -C "$WORKSPACE" rev-parse --verify HEAD 2>/dev/null || true)"
+SUBJECT_COMMIT="$(git -C "$SUBJECT_DIR" rev-parse --verify HEAD 2>/dev/null || true)"
+if [[ "$SUBJECT_COMMIT" =~ ^[0-9a-f]{64}$ ]]; then
+  fail "subject repository uses SHA-256 git object format (64-hex HEAD); Axiom propositions schema v2 requires a 40-hex SHA-1 commit"
+fi
 [[ "$SUBJECT_COMMIT" =~ ^[0-9a-f]{40}$ ]] \
-  || fail "workspace is not a git checkout with a 40-hex HEAD commit"
+  || fail "subject checkout is not a git repository with a 40-hex HEAD commit"
 
 RUNNER_TEMP_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 WORK_ROOT="$RUNNER_TEMP_DIR/axiom-integration"
@@ -220,7 +239,7 @@ set +e
   AXIOM_STATE_DIR="$STATE_DIR" \
   AXIOM_SUBJECT_REPOSITORY="$SUBJECT_REPOSITORY" \
   AXIOM_SUBJECT_COMMIT="$SUBJECT_COMMIT" \
-  "$AX_BIN" prove --proposals "$PROPOSALS_COPY" --project "$WORKSPACE"
+  "$AX_BIN" prove --proposals "$PROPOSALS_COPY" --project "$SUBJECT_DIR"
 ) > "$DIAG_DIR/ax_prove.log" 2>&1
 AX_EXIT=$?
 set -e
