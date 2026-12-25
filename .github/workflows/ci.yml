@@ -115,6 +115,15 @@ jobs:
               f.write("\n")
           PY
 
+      - name: Install Axiom runtime dependency (libpcre3)
+        run: |
+          set -euo pipefail
+          # Core's documented runtime includes libpcre3 (runtime dlopen
+          # dependency). The Action does not provision a runtime; this smoke
+          # job installs the one missing package on the hosted runner image.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpcre3
+
       - name: Run Axiom composite action
         id: run-axiom
         uses: ./

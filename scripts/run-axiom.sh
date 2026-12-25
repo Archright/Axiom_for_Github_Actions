@@ -220,8 +220,10 @@ chmod +x "$AX_BIN"
 AX_SHA="$(sha256sum "$AX_BIN" | awk '{print $1}')"
 [ "$AX_SHA" = "$MANIFEST_BIN_SHA" ] || fail "extracted ax sha256 does not match manifest binarySha256"
 
-( cd "$BUNDLE_ROOT" && "$AX_BIN" version ) > "$DIAG_DIR/ax-version.txt" 2>&1 \
-  || fail "ax version failed after extraction"
+( cd "$BUNDLE_ROOT" && "$AX_BIN" version ) > "$DIAG_DIR/ax-version.txt" 2>&1 || {
+  cat "$DIAG_DIR/ax-version.txt" >&2
+  fail "ax version failed after extraction (runtime prerequisites include libpcre3; see ax-version.txt)"
+}
 
 # --- 3. Run ax against the workspace as an external subject ------------------
 cp "$BUNDLE_ROOT/data/verification_scope.lock" "$STATE_DIR/data/"
