@@ -1,0 +1,101 @@
+name: Pinned Consumer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Weekly supply-chain check: the pinned reference below must continue to
+    # resolve and run against the current official release.
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  pinned:
+    name: Pinned consumer reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout this repository at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create SHA-1 fixture subject and proposals document
+        run: |
+          set -euo pipefail
+          subject_dir="$GITHUB_WORKSPACE/.axiom-pinned/subject"
+          mkdir -p "$subject_dir"
+          git -C "$subject_dir" init -q --object-format=sha1
+          git -C "$subject_dir" config user.name "axiom-pinned-consumer"
+          git -C "$subject_dir" config user.email "axiom-pinned-consumer@users.noreply.github.com"
+          printf 'proc smoke*(x: int): int = x\n' > "$subject_dir/smoke.nim"
+          git -C "$subject_dir" add smoke.nim
+          git -C "$subject_dir" commit -qm "sha1 fixture subject"
+          subject_commit="$(git -C "$subject_dir" rev-parse HEAD)"
+          [[ "$subject_commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::fixture subject HEAD is not 40-hex"; exit 1; }
+          python3 - "$subject_commit" <<'PY'
+          import json, os, sys
+          subject_commit = sys.argv[1]
+          doc = {
+              "schema_version": 2,
+              "subject": {
+                  "repository": os.environ["GITHUB_REPOSITORY"],
+                  "commit": subject_commit,
+              },
+              "agent": {"id": "axiom-pinned-consumer", "version": "0.1.0"},
+              "propositions": [
+                  {
+                      "id": "pinned-1",
+                      "target": "smoke::smoke",
+                      "logic": "axiom-ir-v1",
+                      "expression": "true",
+                  }
+              ],
+          }
+          with open(".axiom-pinned/proposals.json", "w", encoding="utf-8") as f:
+              json.dump(doc, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Install Axiom runtime dependency (libpcre3)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpcre3
+
+      - name: Run the externally pinned composite action
+        id: pinned-axiom
+        uses: Archright/Axiom_for_Github_Actions@63d21353029ee7b893f939a7447c9aa55349523d82a752eaab7f87352ceb3425
+        continue-on-error: true
+        with:
+          axiom-release-tag: v0.7.1
+          proposals-path: .axiom-pinned/proposals.json
+          subject-path: .axiom-pinned/subject
+          artifact-name: axiom-diagnostic-pinned
+
+      - name: Assert pinned action outputs
+        env:
+          EXIT_CODE: ${{ steps.pinned-axiom.outputs.exit-code }}
+          VERDICT: ${{ steps.pinned-axiom.outputs.verdict }}
+          REPORT_PATH: ${{ steps.pinned-axiom.outputs.report-path }}
+        run: |
+          set -euo pipefail
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          test -n "$EXIT_CODE"
+          test -n "$VERDICT"
+          case "$VERDICT" in
+            PASS|VERIFICATION_FAILURE|INTERNAL_ERROR|INVALID_INPUT|NOT_CURRENT) ;;
+            *) echo "::error::unexpected verdict projection: $VERDICT"; exit 1 ;;
+          esac
+          case "$EXIT_CODE" in
+            0|1)
+              test -n "$REPORT_PATH" || { echo "::error::state path missing for exit $EXIT_CODE"; exit 1; }
+              test -f "$REPORT_PATH" || { echo "::error::state file missing: $REPORT_PATH"; exit 1; }
+              ;;
+          esac
+          test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
+          test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
+          cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"

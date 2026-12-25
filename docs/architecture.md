@@ -173,10 +173,19 @@ as a Core prerequisite and a documented limitation.
   runner runtime token. `actions: write` is not documented as required for
   same-run upload, but public repository artifacts are readable by anyone with
   repository read access.
-- **Pinning**: callers must reference this Action by full commit SHA. Internal
-  `uses:` in `action.yml` are pinned to commit SHAs. Reusable workflows, if added
+- **Pinning**: callers must reference this Action by full commit SHA. The
+  Action's own `uses:` are pinned to SHA-1 commit SHAs of third-party actions
+  (`actions/checkout`, `actions/upload-artifact`). Reusable workflows, if added
   later, must also be referenced by SHA (workflow lockfiles do not pin job-level
   reusable workflows).
+- **SHA-256 repository**: this repository uses Git's SHA-256 object format
+  (64-hex commit IDs), which GitHub Actions accepts as full-length commit SHAs
+  (actions/runner supports 64-character SHAs). A caller pins it as
+  `uses: Archright/Axiom_for_Github_Actions@<64-hex commit>`; the pinned
+  reference is exercised by `.github/workflows/pinned-consumer.yml`. Because
+  Axiom propositions schema v2 only accepts 40-hex SHA-1 commits, the subject
+  checkout must be a SHA-1 repository (use `subject-path` when the caller's own
+  checkout is SHA-256).
 - **Fork PRs**: `pull_request` runs the workflow file from the PR merge commit;
   secrets are not passed and the token is read-only for public fork PRs, but
   fork authors can still modify workflow steps. `pull_request_target` with
@@ -189,13 +198,19 @@ as a Core prerequisite and a documented limitation.
 ## 7. Delivery stages
 
 1. **Contract first** (this repository): integration contract, ADR, minimal
-   executable skeleton.
+   executable skeleton. **Done** (PR #1, commit `63d2135`).
 2. **Core prerequisites**: official dynamic subject binding, canonical external
    subject report/verdict interface, reproducible runtime provisioning/preflight.
+   **Open in Axiom Core**; blocked on Core changes (table in
+   `docs/integration-contract.md` §5). The adapter does not work around them.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
-   subject with an accepted proposition document.
+   subject with an accepted proposition document. **Done** (CI `smoke` job and
+   `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
+   A real, non-fixture subject remains open until Core P1/P3 land.
 4. **Supply-chain and compatibility verification**: immutable release and
-   attestation-policy checks, platform extension (e.g. linux-arm64, macOS)
-   behind explicit interface review.
+   attestation-policy checks, pinned caller reference, platform extension (e.g.
+   linux-arm64, macOS) behind explicit interface review. Attestation policy and
+   pinned caller reference are exercised in CI; additional platforms remain open
+   and are not advertised.
 5. **Evidence expansion**: Evidence Bundle/replay and richer GitHub diagnostics
-   only after Core publishes and distributes the relevant interfaces.
+   only after Core publishes and distributes the relevant interfaces (P4–P6).

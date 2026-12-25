@@ -134,6 +134,16 @@ This artifact is **diagnostic**, not an evidence/certificate product. Its
   contract update.
 - GHES is out of scope (artifact attestations and `actions/upload-artifact@v7`
   are github.com features).
+- Caller reference format: full commit SHA. For this SHA-256 repository that is
+  a 64-hex commit ID (supported by the Actions runner); third-party actions are
+  pinned to their SHA-1 commit SHAs.
+- Subject git object format: Axiom propositions schema v2 requires a 40-hex
+  SHA-1 `subject.commit`. A SHA-256 subject checkout (64-hex HEAD) is rejected
+  fail-closed by the adapter.
+- Runtime: `libpcre3` (and, for full prove lanes, the Core-documented Nim/Z3/Lean
+  toolchain) is a runner prerequisite, not provisioned by the Action. The hosted
+  `ubuntu-24.04` image does not include `libpcre3` by default; callers must
+  install it.
 
 ## 5. Core prerequisites (not actionable in this repository)
 
@@ -141,7 +151,7 @@ This artifact is **diagnostic**, not an evidence/certificate product. Its
 |---|---|---|
 | P1 | Official dynamic GitHub subject binding | Propositions require an exact 40-hex commit; env only cross-checks; `--subject/--spec/--witness` (ADR-0124) added after v0.7.1 and still requires the document to match. |
 | P2 | Canonical external-subject `ax report --json` / stable machine-readable verdict interface | Report requires Axiom root + scope lock + journal; `metrics.vkd` is Axiom-root scoped; state file shape is internal. |
-| P3 | Reproducible runtime provisioning and official preflight | Runtime versions are prose only; no preflight command; bundle manifest has no toolchain list; replay deps (`replay-dep-pins`) not bundled. |
+| P3 | Reproducible runtime provisioning and official preflight | Runtime versions are prose only; no preflight command; bundle manifest has no toolchain list; replay deps (`replay-dep-pins`) not bundled. Observed on hosted ubuntu-24.04: `libpcre3` is absent and `ax` fails to start with `could not load: libpcre.so(.3|.1|)`. |
 | P4 | Evidence Bundle v2 / replay distribution | `evidence-verify` not in official release assets; standalone replay CLI absent. |
 | P5 | Public stable JSON schema / minimum fields | Report document is `axiom.report.v1` but no published schema; state file is not a contract surface. |
 | P6 | Source location / annotation fields | No stable file:line fields in canonical report/display units. |
