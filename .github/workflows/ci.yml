@@ -50,8 +50,8 @@ jobs:
             https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.zip
           echo "42c9b96f4fe8a066c2895af28eb6ddfc95cc90ec17d0b7ddb8ced40237418507  $dir/shellcheck.zip" | sha256sum -c -
           unzip -q "$dir/shellcheck.zip" -d "$dir"
-          "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
-            scripts/run-axiom.sh scripts/lib/exit_projection.sh tests/test_exit_projection.sh
+          "$dir/shellcheck" -x -S warning \
+            scripts/run-axiom.sh scripts/lib/exit_projection.sh tests/test_exit_projection.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -59,6 +59,7 @@ jobs:
           bash -n scripts/run-axiom.sh
           bash -n scripts/lib/exit_projection.sh
           bash -n tests/test_exit_projection.sh
+          bash -n scripts/validate.sh
 
       - name: Unit tests
         run: bash tests/test_exit_projection.sh
