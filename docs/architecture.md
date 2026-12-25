@@ -1,0 +1,196 @@
+# Architecture
+
+## 1. Purpose
+
+`Archright/Axiom_for_Github_Actions` is a **Platform Integration Adapter** for
+Axiom. Its job is to carry Axiom's verification result onto GitHub without
+owning, re-deriving, or weakening any verification authority.
+
+Axiom Core (`Archright/Axiom`) is the **Engine Adapter** and the sole owner of
+verification semantics, CLI exit states, run outcomes, evidence, and reports.
+Core's own repository policy (`docs/agents/operations.md`) places all engine
+adapters, parsers, and gateways in Core and permits platform integration
+adapters such as this repository to consume an already-defined Core execution
+contract and project its results onto external platforms.
+
+## 2. System boundary
+
+```
+┌──────────────────────────────┐        ┌────────────────────────────────────┐
+│  Caller GitHub workflow      │        │  Archright/Axiom (Core)            │
+│  (subject repository)        │        │  official release vX.Y.Z           │
+│                              │        │  - tarball + attestation           │
+│  checkout (HEAD = subject)   │        │  - manifest.json + SHA256SUMS      │
+│  proposals.json (schema v2)  │        │  - bundled ax binary               │
+└──────────────┬───────────────┘        └─────────────────┬──────────────────┘
+               │ uses: Archright/Axiom_for_Github_Actions@<pinned>
+               ▼                                          │
+┌──────────────────────────────────────────────────────┐  │
+│  Composite Action (this repository)                  │  │
+│  - download pinned release assets                    │  │
+│  - verify tarball attestation (trust root)           │  │
+│  - bind manifest + extracted ax to that root         │  │
+│  - run `ax prove --proposals ... --project ...`      │◄─┘
+│  - project ax exit state + persist diagnostic bundle │
+└──────────────┬───────────────────────────────────────┘
+               │
+               ▼
+┌──────────────────────────────────────────────────────┐
+│  GitHub surfaces                                     │
+│  - job check (native Actions job status)             │
+│  - GITHUB_STEP_SUMMARY                               │
+│  - Axiom CI Diagnostic Artifact (actions/upload-artifact) │
+└──────────────────────────────────────────────────────┘
+```
+
+### Responsibility split
+
+| Concern | Owner |
+|---|---|
+| Verification semantics, proofs, verdicts, evidence | Axiom Core |
+| CLI exit state (0/1/2/3/4) and `runOutcome.verdict` | Axiom Core |
+| VKD and canonical report documents | Axiom Core |
+| Release assembly, provenance attestation, manifest | Axiom Core release pipeline |
+| Pinning, downloading and verifying the release | This adapter |
+| Running the bundled binary against the caller workspace | This adapter |
+| Projecting exit state into job result, summary, diagnostic artifact | This adapter |
+| Publishing required branch/tag rules (repository settings) | Repository administrators (documented, not automated) |
+
+## 3. Non-goals
+
+Out of scope by design (adopted decisions):
+
+- **Checks API / GitHub App**: Actions jobs already create check runs; a custom
+  GitHub App is unnecessary and would add a privileged external service.
+- **SaaS control plane, dashboard, server**: no hosted state or UI.
+- **Verification re-implementation**: the adapter never computes a verdict from
+  raw findings or state files.
+- **Upgrading unsupported/`UNKNOWN` to success**: any non-contracted state is
+  surfaced as `UNKNOWN` or a mechanical exit projection, never as `PASS`.
+- **Modifying Axiom Core**: Core gaps are recorded as prerequisites (see
+  `docs/integration-contract.md` §5).
+
+## 4. Trust and supply-chain model
+
+### 4.1 Release identity (verified on official v0.7.1)
+
+- Release tag and name: `v0.7.1`.
+- Assets (4):
+  - `axiom-bundle-v0.7.1-linux-x86_64.tar.gz`
+  - `manifest.json` (`schemaVersion: axiom.release-bundle.manifest.v1`)
+  - `SHA256SUMS` (covers tarball + manifest)
+  - `attestation-bundle.jsonl`
+- Tarball top-level directory: `axiom-v0.7.1-linux-x86_64/`.
+- `manifest.version` is `0.7.1` (no `v`), `manifest.tag` is `v0.7.1`.
+- The release workflow imports `release-ship.yml`; the artifact attestation is
+  produced by `actions/attest-build-provenance` with
+  `subject-path: .../axiom-bundle-*.tar.gz`.
+
+### 4.2 What the attestation actually covers
+
+Verified against the v0.7.1 assets:
+
+| Artifact | Attested? | Covered by `SHA256SUMS`? |
+|---|---|---|
+| tarball | **Yes** (trust root) | Yes |
+| `manifest.json` | No | Yes |
+| `SHA256SUMS` | No | No |
+| `attestation-bundle.jsonl` | No (produced after signing) | No |
+
+`manifest.json` and `SHA256SUMS` are **unsigned metadata**. They are useful for
+binding and accidental-corruption detection, but they are not trust anchors. The
+adapter therefore:
+
+1. Verifies the tarball with `gh attestation verify --bundle ... --repo
+   Archright/Axiom --signer-workflow Archright/Axiom/.github/workflows/release-ship.yml
+   --source-ref refs/heads/main --predicate-type https://slsa.dev/provenance/v1
+   --deny-self-hosted-runners`.
+2. Reads the attested certificate `sourceRepositoryDigest` and requires
+   `manifest.sourceCommit` to equal it.
+3. Requires `manifest.bundleSha256` to equal the tarball digest and
+   `manifest.binarySha256` to equal the extracted `ax` digest.
+4. Rejects unsafe tar paths (absolute paths, `..`, entries outside the expected
+   top-level directory) before extraction.
+5. Uses `SHA256SUMS` only as a secondary consistency check.
+
+`--signer-repo` alone does **not** pin the signing workflow path or ref; the
+adapter uses `--signer-workflow` (and `--source-ref`). `--signer-repo` and
+`--signer-workflow` are mutually exclusive in the gh CLI.
+
+For true air-gapped verification, `--custom-trusted-root` is additionally
+required. The skeleton performs online lookup/verification through `gh`.
+
+### 4.3 Runtime
+
+Core's distribution contract (`productization_contract.md` §1b, Core main) lists
+public runtime requirements: Nim 2.2.10, Z3 4.13.3, Lean 4.33.0/elan, git, and
+libpcre3. There is **no official Core preflight command** and the bundle
+manifest does not enumerate toolchain versions. The adapter's minimal skeleton
+does not provision a toolchain; it runs `ax version` after extraction for
+diagnostics only. Reproducible runtime provisioning and preflight are recorded
+as a Core prerequisite and a documented limitation.
+
+### 4.4 Subject identity
+
+- The subject is the checked-out repository (`GITHUB_REPOSITORY`) at
+  `git rev-parse HEAD` in the workspace.
+- For `pull_request`, GitHub sets `GITHUB_SHA` and the default checkout to the
+  PR merge commit (`refs/pull/N/merge`), not `github.event.pull_request.head.sha`.
+  For `merge_group`, `GITHUB_SHA` is the merge group SHA. The adapter documents
+  this explicitly to avoid subject-identity confusion.
+- Proposition documents (schema v2) must declare the exact `subject.repository`
+  and exact 40-hex `subject.commit`. `AXIOM_SUBJECT_REPOSITORY` and
+  `AXIOM_SUBJECT_COMMIT` are official Core env controls that **cross-check** the
+  document and fail closed (`SUBJECT_MISMATCH`, exit 3); they do not dynamically
+  substitute a commit. Dynamic per-PR subject binding requires a Core contract
+  change and is a documented prerequisite.
+
+## 5. Component design
+
+- **`action.yml`** — Composite Action metadata: three inputs, three outputs, one
+  bash step plus the pinned upload step.
+- **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
+  0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
+  `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
+- **`scripts/run-axiom.sh`** — download → verify → run → project → persist.
+- **`docs/integration-contract.md`** — what is contracted now vs. Core
+  prerequisites.
+- **`docs/adr/0001-composite-action.md`** — why a Composite Action.
+
+## 6. GitHub platform usage
+
+- **Job check**: the workflow's job status is the required check; no Checks API
+  call is made. Note that a skipped job reports success and that path/branch
+  filters can leave required checks pending; the Action should be invoked from
+  an always-evaluated job.
+- **Permissions**: `contents: read` for the caller's checkout is the baseline;
+  the Action itself downloads public release assets and artifact upload uses the
+  runner runtime token. `actions: write` is not documented as required for
+  same-run upload, but public repository artifacts are readable by anyone with
+  repository read access.
+- **Pinning**: callers must reference this Action by full commit SHA. Internal
+  `uses:` in `action.yml` are pinned to commit SHAs. Reusable workflows, if added
+  later, must also be referenced by SHA (workflow lockfiles do not pin job-level
+  reusable workflows).
+- **Fork PRs**: `pull_request` runs the workflow file from the PR merge commit;
+  secrets are not passed and the token is read-only for public fork PRs, but
+  fork authors can still modify workflow steps. `pull_request_target` with
+  untrusted code execution is prohibited; it is also blocked by default on
+  public repositories since 2026-12-02 unless explicitly allowed.
+- **Artifacts**: `actions/upload-artifact@v7.0.2` is pinned by SHA. Artifacts
+  are immutable per run; `overwrite: true` replaces them with a new artifact ID.
+  Default retention is 90 days.
+
+## 7. Delivery stages
+
+1. **Contract first** (this repository): integration contract, ADR, minimal
+   executable skeleton.
+2. **Core prerequisites**: official dynamic subject binding, canonical external
+   subject report/verdict interface, reproducible runtime provisioning/preflight.
+3. **Minimal vertical slice**: run the pinned release in CI against a real
+   subject with an accepted proposition document.
+4. **Supply-chain and compatibility verification**: immutable release and
+   attestation-policy checks, platform extension (e.g. linux-arm64, macOS)
+   behind explicit interface review.
+5. **Evidence expansion**: Evidence Bundle/replay and richer GitHub diagnostics
+   only after Core publishes and distributes the relevant interfaces.

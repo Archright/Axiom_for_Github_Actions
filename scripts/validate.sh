@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Local validation entry point matching the CI static job.
+#
+# Optional tools are used when available:
+#   - action-validator (validates action.yml)
+#   - actionlint (lints .github/workflows/*.yml)
+#   - shellcheck (static analysis for shell scripts)
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+bash -n scripts/run-axiom.sh
+bash -n scripts/lib/exit_projection.sh
+bash -n tests/test_exit_projection.sh
+bash tests/test_exit_projection.sh
+
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck -x -S warning \
+    scripts/run-axiom.sh scripts/lib/exit_projection.sh tests/test_exit_projection.sh
+  echo "shellcheck: ok"
+else
+  echo "shellcheck: not installed (skipped)" >&2
+fi
+
+if command -v action-validator >/dev/null 2>&1; then
+  action-validator action.yml
+  echo "action-validator: ok"
+else
+  echo "action-validator: not installed (skipped)" >&2
+fi
+
+if command -v actionlint >/dev/null 2>&1; then
+  actionlint
+  echo "actionlint: ok"
+else
+  echo "actionlint: not installed (skipped)" >&2
+fi
