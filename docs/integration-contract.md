@@ -144,6 +144,12 @@ This artifact is **diagnostic**, not an evidence/certificate product. Its
   toolchain) is a runner prerequisite, not provisioned by the Action. The hosted
   `ubuntu-24.04` image does not include `libpcre3` by default; callers must
   install it.
+- Repository protection: this repository's `main` branch and `v*` tags are
+  protected by active rulesets (`main-branch-protection`,
+  `release-tag-protection`). `main` requires a pull request and the
+  `Static validation` and `Smoke run pinned Axiom release` checks; `v*` tag
+  creation/update/deletion is restricted. Both rulesets have no bypass actors.
+  The setup is documented in `docs/architecture.md` §6.
 
 ## 5. Core prerequisites (not actionable in this repository)
 
