@@ -110,10 +110,10 @@ esac
 
 # Subject identity is the checked-out commit. For pull_request events the default
 # checkout is the PR merge commit, not the PR head SHA (github.event.pull_request.head.sha).
-SUBJECT_REPOSITORY="${GITHUB_REPOSITORY:-}"
-[ -n "$SUBJECT_REPOSITORY" ] || fail "GITHUB_REPOSITORY is not set"
+SUBJECT_REPOSITORY="${INPUT_SUBJECT_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+[ -n "$SUBJECT_REPOSITORY" ] || fail "subject repository is not set"
 [[ "$SUBJECT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
-  || fail "GITHUB_REPOSITORY is not an owner/repo slug: '$SUBJECT_REPOSITORY'"
+  || fail "subject repository is not an owner/repo slug: '$SUBJECT_REPOSITORY'"
 SUBJECT_COMMIT="$(git -C "$SUBJECT_DIR" rev-parse --verify HEAD 2>/dev/null || true)"
 if [[ "$SUBJECT_COMMIT" =~ ^[0-9a-f]{64}$ ]]; then
   fail "subject repository uses SHA-256 git object format (64-hex HEAD); Axiom propositions schema v2 requires a 40-hex SHA-1 commit"

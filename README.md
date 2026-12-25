@@ -34,6 +34,7 @@ Axiom v0.7.1 release. Callers should pin the Action by its full commit SHA, for 
 | `axiom-release-tag` | Official Axiom release tag (`vX.Y.Z`). |
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
+| `subject-repository` | Optional authoritative subject repository slug passed as `AXIOM_SUBJECT_REPOSITORY` (default: `github.repository`). Set when the subject is a different repository than the caller. |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 
 | Output | Meaning |

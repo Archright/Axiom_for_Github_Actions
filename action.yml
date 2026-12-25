@@ -23,6 +23,13 @@ inputs:
       propositions schema v2 does not accept SHA-256 (64-hex) commits.
     required: false
     default: '.'
+  subject-repository:
+    description: >-
+      Authoritative subject repository slug (owner/repo), passed to Axiom as
+      AXIOM_SUBJECT_REPOSITORY. Defaults to github.repository. Set this when
+      the subject checkout is a different repository than the caller.
+    required: false
+    default: ''
   artifact-name:
     description: Name of the uploaded Axiom CI Diagnostic Artifact.
     required: false
@@ -55,6 +62,7 @@ runs:
         INPUT_AXIOM_RELEASE_TAG: ${{ inputs.axiom-release-tag }}
         INPUT_PROPOSALS_PATH: ${{ inputs.proposals-path }}
         INPUT_SUBJECT_PATH: ${{ inputs.subject-path }}
+        INPUT_SUBJECT_REPOSITORY: ${{ inputs.subject-repository }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
         GITHUB_WORKSPACE: ${{ github.workspace }}
         GITHUB_REPOSITORY: ${{ github.repository }}
