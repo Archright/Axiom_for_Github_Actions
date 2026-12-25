@@ -20,10 +20,14 @@ This is an **architecture and minimal skeleton** stage. The repository contains:
   `scripts/lib/exit_projection.sh` library and `scripts/validate.sh` local checks.
 - `.github/workflows/ci.yml` — static validation and a live smoke run against the
   pinned official release.
+- `.github/workflows/pinned-consumer.yml` — live verification that an external
+  caller can pin this Action by its full commit SHA.
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against the official
-Axiom v0.7.1 release:
+Axiom v0.7.1 release. Callers should pin the Action by its full commit SHA, for example
+`uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256 repository uses
+64-hex commit IDs, which the Actions runner accepts as full-length commit SHAs).
 
 | Input | Purpose |
 |---|---|
@@ -65,6 +69,7 @@ scripts/validate.sh
 scripts/lib/exit_projection.sh
 tests/test_exit_projection.sh
 .github/workflows/ci.yml
+.github/workflows/pinned-consumer.yml
 docs/architecture.md
 docs/integration-contract.md
 docs/adr/0001-composite-action.md
