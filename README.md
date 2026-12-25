@@ -46,6 +46,51 @@ The wrapper maps the exit code mechanically (`0`→`PASS`, `1`→`VERIFICATION_F
 `2`→`INTERNAL_ERROR`, `3`→`INVALID_INPUT`, `4`→`NOT_CURRENT`, anything else→`UNKNOWN`)
 and never upgrades `UNKNOWN`/unsupported to success.
 
+## Usage
+
+```yaml
+permissions:
+  contents: read
+
+jobs:
+  axiom:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<full-commit-sha>
+        with:
+          persist-credentials: false
+
+      # Core's documented runtime includes libpcre3; the hosted image does not
+      # ship it by default and the Action does not provision a runtime.
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpcre3
+
+      - id: axiom
+        uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
+        continue-on-error: true
+        with:
+          axiom-release-tag: v0.7.1
+          proposals-path: .github/axiom/proposals.json
+          subject-path: .
+          artifact-name: axiom-diagnostic
+
+      - if: steps.axiom.outputs.exit-code == '0'
+        run: echo "Axiom verification passed (exit 0)"
+```
+
+`proposals.json` (schema v2) must declare `subject.repository` and the exact
+40-hex SHA-1 `subject.commit` of the subject checkout. For `pull_request`,
+`git rev-parse HEAD` is the PR merge commit, not the PR head SHA.
+
+## Runtime prerequisites
+
+The Action verifies and runs the official `ax` bundle; it does not provision a
+runtime. Callers need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and
+`libpcre3`. For lanes that execute proofs, the Core-documented toolchain
+(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also required
+(see `docs/integration-contract.md` §4–§5).
+
 ## What this Action does not do
 
 - It does **not** implement Checks API annotations, a GitHub App, a SaaS service, a
