@@ -1,6 +1,8 @@
 name: Pinned Consumer
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     # Weekly supply-chain check: the pinned reference below must continue to
