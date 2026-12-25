@@ -194,6 +194,17 @@ as a Core prerequisite and a documented limitation.
 - **Artifacts**: `actions/upload-artifact@v7.0.2` is pinned by SHA. Artifacts
   are immutable per run; `overwrite: true` replaces them with a new artifact ID.
   Default retention is 90 days.
+- **Repository protection** (active on this repository, applied via ruleset API):
+  - `main-branch-protection` (target `branch`, `~DEFAULT_BRANCH`): blocks branch
+    deletion and non-fast-forward updates, requires changes through a pull
+    request, and requires the `Static validation` and
+    `Smoke run pinned Axiom release` checks with strict (up-to-date branch)
+    policy. `bypass_actors` is empty.
+  - `release-tag-protection` (target `tag`, `refs/tags/v*`): restricts creation,
+    update, and deletion of `v*` tags. `bypass_actors` is empty.
+  - Direct pushes to `main` and creation of `v*` tags are rejected
+    (`GH013 repository rule violations`); changes merge through pull requests
+    once the required checks pass.
 
 ## 7. Delivery stages
 
