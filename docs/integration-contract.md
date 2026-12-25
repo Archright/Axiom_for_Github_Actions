@@ -149,7 +149,8 @@ This artifact is **diagnostic**, not an evidence/certificate product. Its
 - Repository protection: this repository's `main` branch and `v*` tags are
   protected by active rulesets (`main-branch-protection`,
   `release-tag-protection`). `main` requires a pull request and the
-  `Static validation` and `Smoke run pinned Axiom release` checks; `v*` tag
+  `Static validation`, `Smoke run pinned Axiom release`, and
+  `Real public SHA-1 subject verification` checks; `v*` tag
   creation/update/deletion is restricted. Both rulesets have no bypass actors.
   The setup is documented in `docs/architecture.md` §6.
 

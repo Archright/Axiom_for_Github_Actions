@@ -18,8 +18,8 @@ This is an **architecture and minimal skeleton** stage. The repository contains:
 - `action.yml` — a Composite Action entry point.
 - `scripts/run-axiom.sh` — the verification/execution wrapper, with a pure
   `scripts/lib/exit_projection.sh` library and `scripts/validate.sh` local checks.
-- `.github/workflows/ci.yml` — static validation and a live smoke run against the
-  pinned official release.
+- `.github/workflows/ci.yml` — static validation, a live smoke run against the
+  pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
   caller can pin this Action by its full commit SHA.
 - `docs/` — architecture, integration contract, and the Composite Action ADR.

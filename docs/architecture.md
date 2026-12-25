@@ -197,9 +197,10 @@ as a Core prerequisite and a documented limitation.
 - **Repository protection** (active on this repository, applied via ruleset API):
   - `main-branch-protection` (target `branch`, `~DEFAULT_BRANCH`): blocks branch
     deletion and non-fast-forward updates, requires changes through a pull
-    request, and requires the `Static validation` and
-    `Smoke run pinned Axiom release` checks with strict (up-to-date branch)
-    policy. `bypass_actors` is empty.
+    request, and requires the `Static validation`,
+    `Smoke run pinned Axiom release`, and
+    `Real public SHA-1 subject verification` checks with strict (up-to-date
+    branch) policy. `bypass_actors` is empty.
   - `release-tag-protection` (target `tag`, `refs/tags/v*`): restricts creation,
     update, and deletion of `v*` tags. `bypass_actors` is empty.
   - Direct pushes to `main` and creation of `v*` tags are rejected
