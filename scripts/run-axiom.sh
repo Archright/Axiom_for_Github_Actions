@@ -16,9 +16,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/exit_projection.sh
 . "$SCRIPT_DIR/lib/exit_projection.sh"
+# shellcheck source=lib/ci_contract.sh
+. "$SCRIPT_DIR/lib/ci_contract.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
+CI_RESULT_PATH=""
 
 write_output() {
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -32,6 +35,7 @@ fail() {
   write_output exit-code ""
   write_output verdict "UNKNOWN"
   write_output report-path ""
+  write_output ci-result-path ""
   if [ -n "$DIAG_DIR" ] && [ -d "$DIAG_DIR" ]; then
     printf '%s\n' "$msg" > "$DIAG_DIR/adapter-error.txt"
   fi
@@ -53,6 +57,7 @@ finalize_outputs() {
   write_output exit-code "$1"
   write_output verdict "$2"
   write_output report-path "$3"
+  write_output ci-result-path "$4"
 }
 
 TAG="${INPUT_AXIOM_RELEASE_TAG:-}"
@@ -62,6 +67,9 @@ ARTIFACT_NAME="${INPUT_ARTIFACT_NAME:-axiom-diagnostic}"
 [ -n "$TAG" ] || fail "input axiom-release-tag is required"
 [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
   || fail "invalid axiom-release-tag '$TAG' (expected vX.Y.Z)"
+AXIOM_VERSION="${TAG#v}"
+SUBJECT_BINDING="static"
+CI_RESULT_PATH=""
 [ -n "$PROPOSALS_INPUT" ] || fail "input proposals-path is required"
 [ -n "$ARTIFACT_NAME" ] || fail "input artifact-name is empty"
 case "$ARTIFACT_NAME" in
@@ -169,21 +177,28 @@ CERT_SOURCE_SHA="$(jq -er '.[0].verificationResult.signature.certificate.sourceR
 [[ "$CERT_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] \
   || fail "verified attestation lacks a 40-hex sourceRepositoryDigest"
 
-MANIFEST_TAG="$(jq -er '.tag' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_SCHEMA="$(jq -er '.schemaVersion' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
+MANIFEST_TAG="$(jq -er '.tag' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
+MANIFEST_VERSION="$(jq -er '.version' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_PLATFORM="$(jq -er '.platform' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_BUNDLE_PATH="$(jq -er '.bundlePath' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_BUNDLE_SHA="$(jq -er '.bundleSha256' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_SOURCE_SHA="$(jq -er '.sourceCommit' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_BIN_SHA="$(jq -er '.binarySha256' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
+MANIFEST_RUNTIME_CONTRACT_SHA="$(jq -r '.runtimeContractSha256 // ""' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 
 [ "$MANIFEST_SCHEMA" = "axiom.release-bundle.manifest.v1" ] || fail "unexpected manifest schemaVersion '$MANIFEST_SCHEMA'"
 [ "$MANIFEST_TAG" = "$TAG" ] || fail "manifest tag '$MANIFEST_TAG' != requested tag '$TAG'"
+[ "$MANIFEST_VERSION" = "${TAG#v}" ] || fail "manifest version '$MANIFEST_VERSION' != requested tag version '${TAG#v}'"
 [ "$MANIFEST_PLATFORM" = "linux-x86_64" ] || fail "manifest platform '$MANIFEST_PLATFORM' != linux-x86_64"
 [ "$MANIFEST_BUNDLE_PATH" = "$TARBALL_NAME" ] || fail "manifest bundlePath '$MANIFEST_BUNDLE_PATH' != '$TARBALL_NAME'"
 [ "$MANIFEST_BUNDLE_SHA" = "$TARBALL_SHA" ] || fail "manifest bundleSha256 does not match tarball sha256"
 [ "$MANIFEST_SOURCE_SHA" = "$CERT_SOURCE_SHA" ] || fail "manifest sourceCommit does not match attested certificate source digest"
 [[ "$MANIFEST_BIN_SHA" =~ ^[0-9a-f]{64}$ ]] || fail "manifest binarySha256 is not a 64-hex sha256"
+if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
+  [[ "$MANIFEST_RUNTIME_CONTRACT_SHA" =~ ^[0-9a-f]{64}$ ]] \
+    || fail "manifest runtimeContractSha256 is not a 64-hex sha256"
+fi
 
 # SHA256SUMS is a secondary integrity check (not a trust root).
 ( cd "$ASSETS_DIR" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) \
@@ -225,6 +240,38 @@ AX_SHA="$(sha256sum "$AX_BIN" | awk '{print $1}')"
   fail "ax version failed after extraction (runtime prerequisites include libpcre3; see ax-version.txt)"
 }
 
+# --- 2b. Detect and verify the Core release runtime contract (P3) -------------
+# Releases whose manifest carries runtimeContractSha256 ship the P3/P1/P2
+# contract surface (axiom.runtime-contract.v1, execution-bound subject binding,
+# axiom.ci-result.v1). The runtime contract is digest-bound in the attested
+# manifest (which is itself bound to the attested tarball above).
+CONTRACT_MODE="legacy"
+if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
+  CONTRACT_PATH="$BUNDLE_ROOT/config/runtime/axiom.runtime-contract.json"
+  [ -f "$CONTRACT_PATH" ] \
+    || fail "manifest runtimeContractSha256 is set but config/runtime/axiom.runtime-contract.json is missing from the bundle"
+  CONTRACT_SHA="$(sha256sum "$CONTRACT_PATH" | awk '{print $1}')"
+  [ "$CONTRACT_SHA" = "$MANIFEST_RUNTIME_CONTRACT_SHA" ] \
+    || fail "extracted runtime contract sha256 does not match manifest runtimeContractSha256"
+  cp "$CONTRACT_PATH" "$DIAG_DIR/axiom.runtime-contract.json"
+
+  set +e
+  (
+    cd "$BUNDLE_ROOT"
+    AXIOM_ROOT="$BUNDLE_ROOT" "$AX_BIN" version --preflight --json
+  ) > "$DIAG_DIR/runtime-preflight.json" 2> "$DIAG_DIR/runtime-preflight.err"
+  PREFLIGHT_EXIT=$?
+  set -e
+  if [ "$PREFLIGHT_EXIT" -ne 0 ] || ! runtime_preflight_validate "$DIAG_DIR/runtime-preflight.json" "$AXIOM_VERSION" "linux-x86_64"; then
+    if [ -s "$DIAG_DIR/runtime-preflight.err" ]; then
+      sed -n '1,20p' "$DIAG_DIR/runtime-preflight.err" >&2
+    fi
+    fail "ax version --preflight did not report READY for linux-x86_64 on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json)"
+  fi
+  CONTRACT_MODE="ci-result"
+  SUBJECT_BINDING="execution-bound"
+fi
+
 # --- 3. Run ax against the workspace as an external subject ------------------
 cp "$BUNDLE_ROOT/data/verification_scope.lock" "$STATE_DIR/data/"
 cp "$BUNDLE_ROOT/data/baseline.json" "$STATE_DIR/data/"
@@ -235,16 +282,34 @@ cp "$PROPOSALS_SRC" "$PROPOSALS_COPY"
 PROPOSALS_SHA="$(sha256sum "$PROPOSALS_COPY" | awk '{print $1}')"
 printf '%s  proposals.json\n' "$PROPOSALS_SHA" > "$DIAG_DIR/proposals.sha256"
 
-set +e
-(
-  cd "$BUNDLE_ROOT"
-  AXIOM_STATE_DIR="$STATE_DIR" \
-  AXIOM_SUBJECT_REPOSITORY="$SUBJECT_REPOSITORY" \
-  AXIOM_SUBJECT_COMMIT="$SUBJECT_COMMIT" \
-  "$AX_BIN" prove --proposals "$PROPOSALS_COPY" --project "$SUBJECT_DIR"
-) > "$DIAG_DIR/ax_prove.log" 2>&1
-AX_EXIT=$?
-set -e
+if [ "$CONTRACT_MODE" = "ci-result" ]; then
+  # P1: Core measures the --project checkout identity and binds the run to it.
+  # The subject commit claims are carried by the propositions document;
+  # AXIOM_SUBJECT_COMMIT is intentionally not set here, because it requires
+  # exact equality with the declared claim and would reject the contract's
+  # allowed ancestor case (declared PR head, checkout at the merge commit).
+  set +e
+  (
+    cd "$BUNDLE_ROOT"
+    AXIOM_STATE_DIR="$STATE_DIR" \
+    AXIOM_SUBJECT_REPOSITORY="$SUBJECT_REPOSITORY" \
+    "$AX_BIN" prove --proposals "$PROPOSALS_COPY" --project "$SUBJECT_DIR" \
+      --subject-binding execution-bound --fresh
+  ) > "$DIAG_DIR/ax_prove.log" 2>&1
+  AX_EXIT=$?
+  set -e
+else
+  set +e
+  (
+    cd "$BUNDLE_ROOT"
+    AXIOM_STATE_DIR="$STATE_DIR" \
+    AXIOM_SUBJECT_REPOSITORY="$SUBJECT_REPOSITORY" \
+    AXIOM_SUBJECT_COMMIT="$SUBJECT_COMMIT" \
+    "$AX_BIN" prove --proposals "$PROPOSALS_COPY" --project "$SUBJECT_DIR"
+  ) > "$DIAG_DIR/ax_prove.log" 2>&1
+  AX_EXIT=$?
+  set -e
+fi
 
 STATE_SRC="$STATE_DIR/logs/ax_proof_state.json"
 STATE_PRESENT="false"
@@ -270,6 +335,60 @@ if [ "$ACCOUNTING_BROKEN" = "true" ]; then
   VERDICT="UNKNOWN"
 fi
 
+# P2: consume Core's canonical external-subject CI result when the release
+# carries the contract. Core's runOutcome.verdict is the sole machine verdict.
+CI_RESULT_VALID="false"
+if [ "$CONTRACT_MODE" = "ci-result" ] \
+  && [ "$STATE_PRESENT" = "true" ] \
+  && { [ "$AX_EXIT" = "0" ] || [ "$AX_EXIT" = "1" ]; }; then
+  set +e
+  (
+    cd "$BUNDLE_ROOT"
+    AXIOM_ROOT="$BUNDLE_ROOT" "$AX_BIN" report --ci-result \
+      --state-file "$STATE_SRC" --subject-root "$SUBJECT_DIR"
+  ) > "$DIAG_DIR/ci-result.json" 2> "$DIAG_DIR/ci-result.err"
+  CI_REPORT_EXIT=$?
+  set -e
+  if [ "$CI_REPORT_EXIT" -le 1 ] \
+    && ci_result_validate "$DIAG_DIR/ci-result.json" "$AXIOM_VERSION" "$AX_SHA" \
+         "$SUBJECT_REPOSITORY" "$SUBJECT_COMMIT" "execution-bound"; then
+    CORE_VERDICT="$(ci_result_verdict "$DIAG_DIR/ci-result.json" || true)"
+    CONTRACT_OK="true"
+    if [ -z "$CORE_VERDICT" ]; then
+      CORE_VERDICT="UNKNOWN"
+      CONTRACT_OK="false"
+    fi
+    if [ "$CI_REPORT_EXIT" != "$AX_EXIT" ]; then
+      echo "::error::ax report --ci-result exit $CI_REPORT_EXIT != ax prove exit $AX_EXIT" >&2
+      CONTRACT_OK="false"
+    fi
+    if [ "$AX_EXIT" = "0" ] && [ "$CORE_VERDICT" != "PASS" ]; then
+      echo "::error::ax prove exited 0 but canonical runOutcome.verdict is $CORE_VERDICT" >&2
+      CONTRACT_OK="false"
+    fi
+    if [ "$AX_EXIT" = "1" ] && [ "$CORE_VERDICT" = "PASS" ]; then
+      echo "::error::ax prove exited 1 but canonical runOutcome.verdict is PASS" >&2
+      CONTRACT_OK="false"
+    fi
+    if [ "$CONTRACT_OK" = "true" ]; then
+      CI_RESULT_PATH="$DIAG_DIR/ci-result.json"
+      CI_RESULT_VALID="true"
+      VERDICT="$CORE_VERDICT"
+    else
+      rm -f "$DIAG_DIR/ci-result.json"
+      CI_RESULT_PATH=""
+      ACCOUNTING_BROKEN="true"
+      VERDICT="UNKNOWN"
+    fi
+  else
+    rm -f "$DIAG_DIR/ci-result.json"
+    CI_RESULT_PATH=""
+    echo "::error::ax report --ci-result failed (exit $CI_REPORT_EXIT) or returned a non-contract document" >&2
+    ACCOUNTING_BROKEN="true"
+    VERDICT="UNKNOWN"
+  fi
+fi
+
 # --- 4. Diagnostic artifact + outputs ----------------------------------------
 jq -n \
   --arg axiom_release_tag "$TAG" \
@@ -284,6 +403,10 @@ jq -n \
   --arg proposals_sha256 "$PROPOSALS_SHA" \
   --arg exit_code "$AX_EXIT" \
   --arg verdict "$VERDICT" \
+  --arg contract_mode "$CONTRACT_MODE" \
+  --arg subject_binding "$SUBJECT_BINDING" \
+  --arg runtime_contract_sha256 "$MANIFEST_RUNTIME_CONTRACT_SHA" \
+  --argjson ci_result_valid "$CI_RESULT_VALID" \
   --argjson state_persisted "$STATE_PRESENT" \
   '{
     schemaVersion: "axiom.github.diagnostic.v1",
@@ -293,11 +416,13 @@ jq -n \
       tarballSha256: $tarball_sha256,
       manifestSha256: $manifest_sha256,
       axSha256: $ax_sha256,
-      sourceCommit: $source_commit
+      sourceCommit: $source_commit,
+      runtimeContractSha256: $runtime_contract_sha256
     },
     subject: {
       repository: $subject_repository,
-      commit: $subject_commit
+      commit: $subject_commit,
+      bindingMode: $subject_binding
     },
     proposals: {
       path: $proposals_path,
@@ -305,7 +430,9 @@ jq -n \
     },
     result: {
       exitCode: ($exit_code | tonumber),
-      verdict: $verdict
+      verdict: $verdict,
+      contractMode: $contract_mode,
+      canonicalCiResultValid: $ci_result_valid
     },
     statePersisted: $state_persisted
   }' > "$DIAG_DIR/diagnostic.json" \
@@ -319,19 +446,28 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "|---|---|"
     echo "| axiom release | \`$TAG\` |"
     echo "| subject | \`$SUBJECT_REPOSITORY@$SUBJECT_COMMIT\` |"
+    echo "| subject binding | \`$SUBJECT_BINDING\` |"
     echo "| proposals sha256 | \`$PROPOSALS_SHA\` |"
     echo "| ax prove exit code | \`$AX_EXIT\` |"
-    echo "| verdict (exit projection) | \`$VERDICT\` |"
+    if [ "$CI_RESULT_VALID" = "true" ]; then
+      echo "| canonical CI result verdict | \`$VERDICT\` (axiom.ci-result.v1) |"
+    else
+      echo "| verdict (exit projection) | \`$VERDICT\` |"
+    fi
     echo "| proof state persisted | \`$STATE_PRESENT\` |"
     echo ""
-    echo "The verdict above is a projection of Axiom's documented CLI exit state, not an independent judgement by this Action."
+    if [ "$CI_RESULT_VALID" = "true" ]; then
+      echo "The verdict above is Core's canonical \`runOutcome.verdict\` from \`ax report --ci-result\` (axiom.ci-result.v1), not an independent judgement by this Action."
+    else
+      echo "The verdict above is a projection of Axiom's documented CLI exit state, not an independent judgement by this Action."
+    fi
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH"
+finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH"
 
 if [ "$ACCOUNTING_BROKEN" = "true" ]; then
-  echo "::error::ax prove exited $AX_EXIT without persisting proof state at $STATE_SRC"
+  echo "::error::Axiom run accounting broken (ax prove exit $AX_EXIT; see diagnostic directory)"
   exit 1
 fi
 

@@ -13,8 +13,11 @@ inputs:
   proposals-path:
     description: >-
       Workspace-relative path to an Axiom propositions JSON document
-      (schema_version 2). Its subject.repository and subject.commit must match
-      the checked-out repository and HEAD; mismatch is rejected by ax (exit 3).
+      (schema_version 2). On releases carrying the Core CI contract
+      (execution-bound), Core measures the checkout and accepts a declared
+      subject.commit equal to or an ancestor of the measured HEAD; on earlier
+      releases the declared commit must equal HEAD exactly. Mismatch is
+      rejected by ax (exit 3). The Action never rewrites the document.
     required: true
   subject-path:
     description: >-
@@ -27,7 +30,9 @@ inputs:
     description: >-
       Authoritative subject repository slug (owner/repo), passed to Axiom as
       AXIOM_SUBJECT_REPOSITORY. Defaults to github.repository. Set this when
-      the subject checkout is a different repository than the caller.
+      the subject checkout is a different repository than the caller. On
+      execution-bound releases Core also measures the checkout's origin remote
+      and requires it to match the declared subject.repository.
     required: false
     default: ''
   artifact-name:
@@ -41,16 +46,25 @@ outputs:
     value: ${{ steps.verify.outputs.exit-code }}
   verdict:
     description: >-
-      Coarse projection of ax's documented CLI exit state: PASS (exit 0),
-      VERIFICATION_FAILURE (exit 1; includes FAIL/BLOCKED/INCONCLUSIVE),
-      INTERNAL_ERROR (2), INVALID_INPUT (3), NOT_CURRENT (4), or UNKNOWN.
+      For releases carrying the Core CI contract (manifest runtimeContractSha256),
+      Core's canonical runOutcome.verdict from `ax report --ci-result`
+      (PASS/FAIL/BLOCKED/INCONCLUSIVE). Otherwise a coarse projection of ax's
+      documented CLI exit state: PASS (exit 0), VERIFICATION_FAILURE (exit 1;
+      includes FAIL/BLOCKED/INCONCLUSIVE), INTERNAL_ERROR (2), INVALID_INPUT (3),
+      NOT_CURRENT (4), or UNKNOWN.
     value: ${{ steps.verify.outputs.verdict }}
   report-path:
     description: >-
-      Path to the persisted proof-state/report file copied into the diagnostic
-      directory, if ax produced one. Opaque Core output; not a canonical
-      ax report --json document.
+      Path to the persisted proof-state copy in the diagnostic directory, if ax
+      produced one. Opaque Core state output; not a canonical ax report
+      document. Use ci-result-path for the canonical axiom.ci-result.v1 result.
     value: ${{ steps.verify.outputs.report-path }}
+  ci-result-path:
+    description: >-
+      Path to the canonical axiom.ci-result.v1 document produced by
+      `ax report --ci-result` inside the diagnostic directory, when the release
+      carries the Core CI contract (empty otherwise).
+    value: ${{ steps.verify.outputs.ci-result-path }}
 
 runs:
   using: composite

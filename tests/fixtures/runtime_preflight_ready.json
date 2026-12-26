@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "axiom.runtime-preflight.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.8.0"
+  },
+  "platform": {
+    "os": "linux",
+    "arch": "x86_64",
+    "id": "linux-x86_64"
+  },
+  "contract": {
+    "schemaVersion": "axiom.runtime-contract.v1",
+    "axiomVersion": "0.8.0",
+    "path": "config/runtime/axiom.runtime-contract.json"
+  },
+  "supportedPlatform": true,
+  "lanes": [],
+  "status": "READY",
+  "ok": true,
+  "components": [
+    {
+      "name": "git",
+      "requirement": "REQUIRED",
+      "requiredFor": [],
+      "condition": "",
+      "expectedVersion": "",
+      "versionMatch": "presence",
+      "probe": "git --version",
+      "officialSource": "https://git-scm.com",
+      "sourceAssetSha256": [],
+      "failureReason": "git is required",
+      "checked": true,
+      "present": true,
+      "observed": "git version 2.43.0",
+      "ok": true,
+      "status": "OK"
+    }
+  ],
+  "blockers": []
+}
