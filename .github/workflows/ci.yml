@@ -262,15 +262,16 @@ jobs:
           test -f "$REPORT_PATH"
           CONTRACT_MODE="$(jq -r '.result.contractMode' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
           echo "contract-mode=$CONTRACT_MODE"
-          test -n "$CI_RESULT_PATH"
           if [ "$CONTRACT_MODE" = "legacy" ]; then
             test "$VERDICT" = "VERIFICATION_FAILURE"
+            test -z "$CI_RESULT_PATH"
             jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-BV-SLICE"' "$REPORT_PATH" >/dev/null
             jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$REPORT_PATH" >/dev/null
             jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$REPORT_PATH" >/dev/null
             jq -e '.display.propositions[0].verification.attempted == true' "$REPORT_PATH" >/dev/null
           elif [ "$CONTRACT_MODE" = "ci-result" ]; then
             test "$VERDICT" = "INCONCLUSIVE"
+            test -n "$CI_RESULT_PATH"
             test -f "$CI_RESULT_PATH"
             jq -e '.schemaVersion == "axiom.ci-result.v1"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$CI_RESULT_PATH" >/dev/null
