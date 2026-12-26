@@ -40,18 +40,52 @@ Alternatives considered:
 Adopt a **Composite Action** (`action.yml`) with:
 
 - `runs.using: composite` and an explicit `shell: bash` step;
-- a thin, auditable bash wrapper (`scripts/run-axiom.sh`) with a pure, unit-tested
-  exit-projection library (`scripts/lib/exit_projection.sh`);
-- inputs limited to the verified release tag, the proposals document path, and
-  the diagnostic artifact name;
-- outputs limited to the raw exit code, a mechanical exit-state projection, and
-  the proof-state path;
+- a thin, auditable bash wrapper (`scripts/run-axiom.sh`) with pure, unit-tested
+  libraries: `scripts/lib/exit_projection.sh` (mechanical exit projection) and
+  `scripts/lib/ci_contract.sh` (validation of Core's `axiom.ci-result.v1` and
+  `axiom.runtime-preflight.v1` documents);
+- inputs limited to the verified release tag, the proposals document path, the
+  subject path/repository, and the diagnostic artifact name;
+- outputs: raw `ax prove` exit code, `verdict` (Core's `runOutcome.verdict` on
+  CI-contract releases; mechanical exit projection on earlier releases),
+  `report-path` (opaque proof-state copy), and `ci-result-path` (validated
+  canonical `axiom.ci-result.v1` document on CI-contract releases);
 - upload of an **Axiom CI Diagnostic Artifact** via a SHA-pinned
   `actions/upload-artifact`.
 
 The Action treats the official tarball's artifact attestation as the trust root
 and binds manifest fields and the extracted binary to it. It never re-derives
 Axiom verdicts.
+
+## Amendment (2026-12-27): Core CI contract consumption
+
+Core `main` (`26f8c554...`) shipped P1/P2/P3/P5: execution-bound subject binding
+(`ax prove --subject-binding execution-bound`), the canonical CI result
+(`ax report --ci-result`, `axiom.ci-result.v1`, public schema), and the runtime
+contract/preflight (`ax version --preflight --json`,
+`manifest.runtimeContractSha256`). The Action consumes these without changing
+its mechanism: the verified manifest selects the contract mode.
+
+- **Mode selection** is data-driven from the attested release manifest:
+  `runtimeContractSha256` present → `ci-result` mode; absent → `legacy` mode
+  (existing behavior on v0.7.1). The flag is never passed to a release whose
+  manifest does not declare the contract (v0.7.1 silently ignores
+  `--preflight`, so the manifest field is the reliable gate).
+- **`ci-result` mode** verifies the bundled runtime contract digest, requires
+  preflight `READY`, runs `ax prove` with `execution-bound` binding (Core
+  measures the checkout; declared commit may be HEAD or an ancestor), then
+  runs `ax report --ci-result` and consumes `runOutcome.verdict` verbatim after
+  validating schema identity, producer binary digest, subject binding,
+  read-path identity, verdict/gate/exit consistency. Any failure fails closed
+  (`verdict=UNKNOWN`, document removed, non-zero adapter exit).
+- **`legacy` mode** is unchanged (static declared pin, mechanical exit
+  projection, exit 1 collapses `FAIL`/`BLOCKED`/`INCONCLUSIVE`).
+- No new trust root is introduced: the runtime contract is bound by
+  `manifest.runtimeContractSha256`, which is bound to the attested tarball by
+  the existing verification chain.
+- Official releases do not yet carry the contract; the mode was verified
+  against a locally built Core `main` bundle and is unit-tested with synthetic
+  fixtures. CI continues to pin v0.7.1 until Core ships a release.
 
 ## Consequences
 
@@ -70,9 +104,9 @@ Negative / constraints:
   explicitly.
 - The `gh` CLI and `jq` must exist on the runner (standard on GitHub-hosted
   ubuntu runners).
-- Core prerequisites (dynamic subject binding, canonical external-subject
-  report, runtime provisioning, evidence distribution) remain blockers for
-  features beyond the minimal slice.
+- P1/P2/P3/P5 on Core `main` are implemented in the adapter but await an
+  official Core release (version bump + `release-ship`). Evidence Bundle v2 /
+  replay distribution (P4) and source annotations (P6) remain Core-side gaps.
 
 ## Follow-up
 

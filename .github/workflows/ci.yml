@@ -51,18 +51,24 @@ jobs:
           echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  $dir/shellcheck.tar.gz" | sha256sum -c -
           tar -xzf "$dir/shellcheck.tar.gz" -C "$dir"
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
-            scripts/run-axiom.sh scripts/lib/exit_projection.sh tests/test_exit_projection.sh scripts/validate.sh
+            scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
+            tests/test_exit_projection.sh tests/test_ci_contract.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
           set -euo pipefail
           bash -n scripts/run-axiom.sh
           bash -n scripts/lib/exit_projection.sh
+          bash -n scripts/lib/ci_contract.sh
           bash -n tests/test_exit_projection.sh
+          bash -n tests/test_ci_contract.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
-        run: bash tests/test_exit_projection.sh
+        run: |
+          set -euo pipefail
+          bash tests/test_exit_projection.sh
+          bash tests/test_ci_contract.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -139,9 +145,10 @@ jobs:
           EXIT_CODE: ${{ steps.run-axiom.outputs.exit-code }}
           VERDICT: ${{ steps.run-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
+          CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
         run: |
           set -euo pipefail
-          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
           case "$VERDICT" in
@@ -156,6 +163,8 @@ jobs:
           esac
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
           test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
+          jq -e '.result.contractMode == "legacy" or .result.contractMode == "ci-result"' \
+            "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
 
   real-subject:
@@ -244,15 +253,30 @@ jobs:
           EXIT_CODE: ${{ steps.run-axiom.outputs.exit-code }}
           VERDICT: ${{ steps.run-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
+          CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
         run: |
           set -euo pipefail
-          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           test "$EXIT_CODE" = "1"
-          test "$VERDICT" = "VERIFICATION_FAILURE"
           test -n "$REPORT_PATH"
           test -f "$REPORT_PATH"
-          jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-BV-SLICE"' "$REPORT_PATH" >/dev/null
-          jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$REPORT_PATH" >/dev/null
-          jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$REPORT_PATH" >/dev/null
-          jq -e '.display.propositions[0].verification.attempted == true' "$REPORT_PATH" >/dev/null
+          CONTRACT_MODE="$(jq -r '.result.contractMode' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
+          echo "contract-mode=$CONTRACT_MODE"
+          if [ "$CONTRACT_MODE" = "legacy" ]; then
+            test "$VERDICT" = "VERIFICATION_FAILURE"
+            test -z "$CI_RESULT_PATH"
+            jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-BV-SLICE"' "$REPORT_PATH" >/dev/null
+            jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$REPORT_PATH" >/dev/null
+            jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$REPORT_PATH" >/dev/null
+            jq -e '.display.propositions[0].verification.attempted == true' "$REPORT_PATH" >/dev/null
+          elif [ "$CONTRACT_MODE" = "ci-result" ]; then
+            test "$VERDICT" = "INCONCLUSIVE"
+            test -n "$CI_RESULT_PATH"
+            test -f "$CI_RESULT_PATH"
+            jq -e '.schemaVersion == "axiom.ci-result.v1"' "$CI_RESULT_PATH" >/dev/null
+            jq -e '.runOutcome.verdict == "INCONCLUSIVE"' "$CI_RESULT_PATH" >/dev/null
+            jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
+          else
+            echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
+          fi
           cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"

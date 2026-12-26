@@ -22,6 +22,7 @@ contract and project its results onto external platforms.
 │                              │        │  - tarball + attestation           │
 │  checkout (HEAD = subject)   │        │  - manifest.json + SHA256SUMS      │
 │  proposals.json (schema v2)  │        │  - bundled ax binary               │
+│                              │        │  - runtime contract (new releases) │
 └──────────────┬───────────────┘        └─────────────────┬──────────────────┘
                │ uses: Archright/Axiom_for_Github_Actions@<pinned>
                ▼                                          │
@@ -30,8 +31,15 @@ contract and project its results onto external platforms.
 │  - download pinned release assets                    │  │
 │  - verify tarball attestation (trust root)           │  │
 │  - bind manifest + extracted ax to that root         │  │
-│  - run `ax prove --proposals ... --project ...`      │◄─┘
-│  - project ax exit state + persist diagnostic bundle │
+│  - legacy release (no runtimeContractSha256):        │  │
+│      run `ax prove --proposals ... --project ...`    │  │
+│      project exit state                              │  │
+│  - CI-contract release (runtimeContractSha256 set):  │  │
+│      verify runtime contract; preflight READY;       │  │
+│      `ax prove --subject-binding execution-bound`;   │  │
+│      `ax report --ci-result`; validate document;     │◄─┘
+│      consume runOutcome.verdict verbatim             │
+│  - persist diagnostic bundle                         │
 └──────────────┬───────────────────────────────────────┘
                │
                ▼
@@ -124,11 +132,19 @@ required. The skeleton performs online lookup/verification through `gh`.
 
 Core's distribution contract (`productization_contract.md` §1b, Core main) lists
 public runtime requirements: Nim 2.2.10, Z3 4.13.3, Lean 4.33.0/elan, git, and
-libpcre3. There is **no official Core preflight command** and the bundle
-manifest does not enumerate toolchain versions. The adapter's minimal skeleton
-does not provision a toolchain; it runs `ax version` after extraction for
-diagnostics only. Reproducible runtime provisioning and preflight are recorded
-as a Core prerequisite and a documented limitation.
+libpcre3. Core `main` (P3, `docs/spec/runtime_contract.md`) now ships
+`config/runtime/axiom.runtime-contract.json` in the bundle, digest-bound by
+`manifest.runtimeContractSha256`, and exposes `ax version --preflight [--json]`
+returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
+
+- Official `v0.7.1` has no preflight command and no contract manifest in its
+  bundle; the adapter runs `ax version` after extraction for diagnostics only and
+  does not provision a toolchain.
+- On releases whose manifest carries `runtimeContractSha256`, the adapter
+  verifies the bundled contract file against that digest, requires preflight
+  `READY` for `linux-x86_64` before `ax prove`, and fails closed otherwise
+  (`verdict=UNKNOWN`, no verification verdict). The adapter does not duplicate
+  the component table; preflight is authoritative.
 
 ### 4.4 Subject identity
 
@@ -143,21 +159,37 @@ as a Core prerequisite and a documented limitation.
   PR merge commit (`refs/pull/N/merge`), not `github.event.pull_request.head.sha`.
   For `merge_group`, `GITHUB_SHA` is the merge group SHA. The adapter documents
   this explicitly to avoid subject-identity confusion.
-- Proposition documents (schema v2) must declare the exact `subject.repository`
-  and exact 40-hex `subject.commit`. `AXIOM_SUBJECT_REPOSITORY` and
-  `AXIOM_SUBJECT_COMMIT` are official Core env controls that **cross-check** the
-  document and fail closed (`SUBJECT_MISMATCH`, exit 3); they do not dynamically
-  substitute a commit. Dynamic per-PR subject binding requires a Core contract
-  change and is a documented prerequisite.
+- Proposition documents (schema v2) must declare `subject.repository` and an
+  exact 40-hex `subject.commit`. The Action never rewrites the document.
+  - **`legacy` mode (e.g. v0.7.1):** the declared commit must equal the checkout
+    HEAD exactly. `AXIOM_SUBJECT_REPOSITORY` and `AXIOM_SUBJECT_COMMIT` are
+    passed as official env cross-checks and reject mismatch (`SUBJECT_MISMATCH`,
+    exit 3).
+  - **`ci-result` mode:** Core measures the `--project` checkout itself
+    (`execution-bound`): worktree root, clean tracked tree, HEAD commit/tree, and
+    normalized `origin` remote. The declared repository must match the measured
+    repository and the declared commit must be equal to, or an ancestor of, the
+    measured HEAD (covering a PR-head declaration with a merge-commit checkout);
+    the measured identity is bound and recorded in `subjectBinding`. The adapter
+    passes `AXIOM_SUBJECT_REPOSITORY` but not `AXIOM_SUBJECT_COMMIT` (which would
+    force exact equality and reject the allowed ancestor case).
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: five inputs, three outputs, one
-  bash step plus the pinned upload step.
+- **`action.yml`** — Composite Action metadata: five inputs, four outputs
+  (`exit-code`, `verdict`, `report-path`, `ci-result-path`), one bash step plus
+  the pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
   `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
-- **`scripts/run-axiom.sh`** — download → verify → run → project → persist.
+- **`scripts/lib/ci_contract.sh`** — validation of Core's `axiom.ci-result.v1`
+  and `axiom.runtime-preflight.v1` documents against the release binary,
+  checkout identity, and binding mode; `ci_result_verdict` prints Core's
+  `runOutcome.verdict` verbatim.
+- **`scripts/run-axiom.sh`** — download → verify → select contract mode →
+  preflight/run → consume CI result or project exit → persist.
+- **`tests/test_exit_projection.sh`**, **`tests/test_ci_contract.sh`** — unit
+  tests using synthetic contract fixtures (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.
@@ -211,10 +243,14 @@ as a Core prerequisite and a documented limitation.
 
 1. **Contract first** (this repository): integration contract, ADR, minimal
    executable skeleton. **Done** (PR #1, commit `63d2135`).
-2. **Core prerequisites**: official dynamic subject binding, canonical external
-   subject report/verdict interface, reproducible runtime provisioning/preflight.
-   **Open in Axiom Core**; blocked on Core changes (table in
-   `docs/integration-contract.md` §5). The adapter does not work around them.
+2. **Core prerequisites**: official execution-bound subject binding (P1),
+   canonical external-subject CI result (P2), runtime contract/preflight (P3),
+   public schema (P5). **Implemented on Core `main`** at `26f8c554...` and
+   **consumed by this adapter** in `ci-result` mode (manifest
+   `runtimeContractSha256` gate); verified locally against a Core `main` bundle.
+   **Remaining blocker (Core-owned):** no official release carries these fields
+   yet; until Core bumps the version and ships a release, CI pins v0.7.1 and
+   exercises `legacy`. P4/P6 remain open in Core.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
@@ -222,8 +258,9 @@ as a Core prerequisite and a documented limitation.
    `iftech/nim-libp2p@d9e8769c…` against the bundle-pinned
    `SPEC-LIBP2P-BV-SLICE` overlay (`libp2p/utils/bytesview.nim` blob
    `e5c73a4f…`), producing exit 1 / `INCONCLUSIVE` with a CAPABLE proposition
-   and `SPEC-LIBP2P-BV-SLICE` unit block. Dynamic per-PR subject binding and
-   runtime provisioning remain Core prerequisites (P1/P3).
+   and `SPEC-LIBP2P-BV-SLICE` unit block. On `ci-result` releases the same job
+   asserts the canonical `axiom.ci-result.v1` result and
+   `runOutcome.verdict=INCONCLUSIVE`.
 4. **Supply-chain and compatibility verification**: immutable release and
    attestation-policy checks, pinned caller reference, platform extension (e.g.
    linux-arm64, macOS) behind explicit interface review. Attestation policy and

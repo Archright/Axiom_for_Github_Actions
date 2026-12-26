@@ -13,39 +13,66 @@ contracted today.
 
 ## Status
 
-This is an **architecture and minimal skeleton** stage. The repository contains:
+The repository contains:
 
 - `action.yml` — a Composite Action entry point.
-- `scripts/run-axiom.sh` — the verification/execution wrapper, with a pure
-  `scripts/lib/exit_projection.sh` library and `scripts/validate.sh` local checks.
+- `scripts/run-axiom.sh` — the verification/execution wrapper, with pure
+  `scripts/lib/exit_projection.sh` and `scripts/lib/ci_contract.sh` libraries and
+  `scripts/validate.sh` local checks.
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
   caller can pin this Action by its full commit SHA.
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
-The Action exposes **only** interfaces that are real and verified against the official
-Axiom v0.7.1 release. Callers should pin the Action by its full commit SHA, for example
-`uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256 repository uses
-64-hex commit IDs, which the Actions runner accepts as full-length commit SHAs).
+The Action exposes **only** interfaces that are real and verified against
+official Axiom release artifacts. The Core CI contract path below is implemented
+against Core `main` (`26f8c554...`) and activates only for an official release
+whose manifest carries `runtimeContractSha256`; the current official `v0.7.1`
+stays on the legacy path. Callers should pin the Action by its full commit SHA,
+for example `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this
+SHA-256 repository uses 64-hex commit IDs, which the Actions runner accepts as
+full-length commit SHAs).
 
 | Input | Purpose |
 |---|---|
 | `axiom-release-tag` | Official Axiom release tag (`vX.Y.Z`). |
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
-| `subject-repository` | Optional authoritative subject repository slug passed as `AXIOM_SUBJECT_REPOSITORY` (default: `github.repository`). Set when the subject is a different repository than the caller. |
+| `subject-repository` | Optional authoritative subject repository slug (default: `github.repository`). Set when the subject is a different repository than the caller. |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 
 | Output | Meaning |
 |---|---|
 | `exit-code` | Exact `ax prove` process exit code (`0`/`1`/`2`/`3`/`4`). |
-| `verdict` | Mechanical projection of `exit-code` (`PASS` / `VERIFICATION_FAILURE` / `INTERNAL_ERROR` / `INVALID_INPUT` / `NOT_CURRENT` / `UNKNOWN`). Exit `1` collapses Core's `FAIL`/`BLOCKED`/`INCONCLUSIVE`; it is not an independent Core verdict. |
+| `verdict` | On releases carrying Core's CI contract: Core's canonical `runOutcome.verdict` (`PASS` / `FAIL` / `BLOCKED` / `INCONCLUSIVE`) from `ax report --ci-result`. On earlier releases: mechanical projection of `exit-code` (`PASS` / `VERIFICATION_FAILURE` / `INTERNAL_ERROR` / `INVALID_INPUT` / `NOT_CURRENT` / `UNKNOWN`), where exit `1` collapses `FAIL`/`BLOCKED`/`INCONCLUSIVE`. |
 | `report-path` | Path to the persisted proof-state copy in the diagnostic directory, if produced. |
+| `ci-result-path` | Path to the canonical `axiom.ci-result.v1` document inside the diagnostic directory when the release carries Core's CI contract; empty otherwise. |
 
-The wrapper maps the exit code mechanically (`0`→`PASS`, `1`→`VERIFICATION_FAILURE`,
-`2`→`INTERNAL_ERROR`, `3`→`INVALID_INPUT`, `4`→`NOT_CURRENT`, anything else→`UNKNOWN`)
-and never upgrades `UNKNOWN`/unsupported to success.
+## Core CI contract mode
+
+A release whose `manifest.json` carries `runtimeContractSha256` ships Core's
+external-subject CI contract (P1/P2/P3/P5). For those releases the Action:
+
+1. verifies the bundled `config/runtime/axiom.runtime-contract.json` against
+   `manifest.runtimeContractSha256`;
+2. runs `ax version --preflight --json` and fails closed (no verification
+   verdict) unless the contract reports `READY` for `linux-x86_64`;
+3. runs `ax prove --proposals ... --project <subject> --subject-binding execution-bound --fresh`
+   (Core measures the checkout identity; the declared commit in the proposals
+   document may be the checkout HEAD or an ancestor of it);
+4. runs `ax report --ci-result --state-file <state> --subject-root <subject>`,
+   validates the `axiom.ci-result.v1` identity and subject binding, and reports
+   Core's `runOutcome.verdict` verbatim.
+
+If any step of that contract fails (preflight not READY, invalid or mismatched
+`ci-result` document, exit/verdict contradiction), the Action fails closed with
+`verdict=UNKNOWN` or Core's own refusal projection; it never upgrades the
+outcome to success.
+
+Earlier releases (for example `v0.7.1`) do not carry `runtimeContractSha256`;
+the Action keeps the static declared-pin path and mechanical exit projection
+documented above.
 
 ## Usage
 
@@ -63,9 +90,15 @@ jobs:
 
       # Core's documented runtime includes libpcre3; the hosted image does not
       # ship it by default and the Action does not provision a runtime.
+      # Releases with the CI contract also check Z3 4.13.3 via preflight.
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpcre3
+          curl -fsSL --retry 3 -o /tmp/z3.zip \
+            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
+          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
+          unzip -q -o /tmp/z3.zip -d /tmp/z3
+          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
 
       - id: axiom
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
@@ -80,17 +113,25 @@ jobs:
         run: echo "Axiom verification passed (exit 0)"
 ```
 
-`proposals.json` (schema v2) must declare `subject.repository` and the exact
-40-hex SHA-1 `subject.commit` of the subject checkout. For `pull_request`,
-`git rev-parse HEAD` is the PR merge commit, not the PR head SHA.
+`proposals.json` (schema v2) must declare `subject.repository` and a 40-hex
+SHA-1 `subject.commit` claim. On releases without the CI contract the claimed
+commit must equal the checkout HEAD exactly. On releases with the CI contract
+(`execution-bound`), Core measures the checkout and accepts a declared commit
+equal to, or an ancestor of, the measured HEAD (for example a PR head commit
+when the checkout is the merge commit); the subject checkout must have an
+`origin` remote whose repository matches the declared `subject.repository`.
+The Action never rewrites the proposals document.
 
 ## Runtime prerequisites
 
 The Action verifies and runs the official `ax` bundle; it does not provision a
 runtime. Callers need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and
 `libpcre3`. For lanes that execute proofs, the Core-documented toolchain
-(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also required
-(see `docs/integration-contract.md` §4–§5).
+(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also required;
+on releases carrying the CI contract, `ax version --preflight --json` enforces
+the Core runtime contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3,
+`git`, `libpcre3`) before `ax prove` runs (see
+`docs/integration-contract.md` §4–§5).
 
 ## What this Action does not do
 
@@ -102,8 +143,11 @@ runtime. Callers need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and
   Axiom propositions schema v2 requires a full 40-hex SHA-1
 `subject.commit`; a subject checkout using SHA-256 git object format (64-hex
 HEAD) is rejected fail-closed with an explicit adapter error.
+- It does **not** rewrite a proposals document's subject commit; under Core's
+  `execution-bound` contract Core measures the checkout and records the
+  declared claim separately, accepting an exact or ancestor declared commit.
 - It does **not** claim Evidence Bundle / portable certificate support; that surface is
-  not part of the official v0.7.1 distribution.
+  not part of the official v0.7.1 distribution (Core prerequisite P4).
 
 ## Layout
 
@@ -113,7 +157,10 @@ action.yml
 scripts/run-axiom.sh
 scripts/validate.sh
 scripts/lib/exit_projection.sh
+scripts/lib/ci_contract.sh
 tests/test_exit_projection.sh
+tests/test_ci_contract.sh
+tests/fixtures/
 .github/workflows/ci.yml
 .github/workflows/pinned-consumer.yml
 docs/architecture.md

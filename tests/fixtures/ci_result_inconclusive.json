@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.8.0",
+    "binarySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "1111111111111111111111111111111111111111",
+    "tree": "2222222222222222222222222222222222222222",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "3333333333333333333333333333333333333333"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "ancestor",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "3333333333333333333333333333333333333333"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "1111111111111111111111111111111111111111",
+        "tree": "2222222222222222222222222222222222222222"
+      }
+    },
+    "proposals": null
+  },
+  "runOutcome": {
+    "verdict": "INCONCLUSIVE",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": false,
+    "verificationComplete": false,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "executionConfigDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "verifierBuildId": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "1111111111111111111111111111111111111111",
+      "tree": "2222222222222222222222222222222222222222"
+    }
+  },
+  "exit": {
+    "axis": "UNRESOLVED",
+    "exitCode": 1
+  }
+}
