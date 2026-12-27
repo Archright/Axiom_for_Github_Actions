@@ -83,7 +83,7 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@f3a511309f52fc7d01ee313b389071c3b063baa2306244dcbd33958216ad6e08
+        uses: Archright/Axiom_for_Github_Actions@eb29a78ff1e04f9ef7097aafd9b177d7d12075dcfef89f6089a771330fd3388a
         continue-on-error: true
         with:
           axiom-release-tag: v0.7.3
@@ -133,14 +133,12 @@ jobs:
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
             # P6 optional diagnostics (v0.7.3+): the smoke fixture has no
-            # governed unit, so v0.7.3+ omits the block. When the referenced
-            # pinned action emits diagnostics summary fields, assert they agree
-            # with the (absent) block; an older pinned action omits them.
-            if jq -e '.diagnostics != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null 2>&1; then
-              jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-              test "$DIAG_ANNOTATIONS" = "0"
-              test "$DIAG_OMITTED" = "0"
-            fi
+            # governed unit, so v0.7.3+ omits the block. The pinned action
+            # (P6 consumer) must emit the emission summary and report 0/0.
+            jq -e '.diagnostics != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$DIAG_ANNOTATIONS" = "0"
+            test "$DIAG_OMITTED" = "0"
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
