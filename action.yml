@@ -65,6 +65,19 @@ outputs:
       `ax report --ci-result` inside the diagnostic directory, when the release
       carries the Core CI contract (empty otherwise).
     value: ${{ steps.verify.outputs.ci-result-path }}
+  diagnostics-annotation-count:
+    description: >-
+      Number of GitHub workflow annotations (non-authority, at most 10 per
+      severity type) emitted from Core's optional axiom.ci-diagnostics.v1 block.
+      Empty when the adapter failed before the run completed; 0 when the release
+      or result carries no valid diagnostics block.
+    value: ${{ steps.verify.outputs.diagnostics-annotation-count }}
+  diagnostics-omitted-count:
+    description: >-
+      Number of distinct Core diagnostic items not emitted as annotations
+      because the platform per-severity cap (10) was reached. Empty when the
+      adapter failed before the run completed; 0 otherwise.
+    value: ${{ steps.verify.outputs.diagnostics-omitted-count }}
 
 runs:
   using: composite

@@ -113,9 +113,33 @@ Negative / constraints:
   explicitly.
 - The `gh` CLI and `jq` must exist on the runner (standard on GitHub-hosted
   ubuntu runners).
-- P1/P2/P3/P5 are released in official v0.7.2 and consumed by the adapter in
-  `ci-result` mode. Evidence Bundle v2 / replay distribution (P4) and source
-  annotations (P6) remain Core-side gaps.
+- P1/P2/P3/P5 are released in official v0.7.2, P6 (optional Core-resolved
+  diagnostics) in official v0.7.3, and both are consumed by the adapter in
+  `ci-result` mode. Evidence Bundle v2 / replay distribution (P4) remains a
+  Core-side gap.
+
+## Amendment (2026-12-27): P6 diagnostics consumption (v0.7.3)
+
+Core v0.7.3 (`9ca38028...`, contract §3.8) adds an optional additive top-level
+`diagnostics` block (`axiom.ci-diagnostics.v1`) to `axiom.ci-result.v1`:
+per-unit `code`/`severity`/`message` and a Core-resolved `location` from the
+measured checkout bytes (bound to the recorded module blob digest), or `null`.
+The Action keeps its Composite Action mechanism and extends it only at the
+output surface:
+
+- `scripts/lib/ci_diagnostics.sh` validates the block (closed vocabulary and
+  pairing, ordering, cap/consistency, safe relative path, 1-based line range)
+  and renders each item as a GitHub workflow annotation with the Core
+  `severity` mapped 1:1 (`error`→`::error`, `warning`→`::warning`,
+  `info`→`::notice`), Actions toolkit escaping, `file/line/endLine/title`
+  properties only when Core resolved a location, and a per-severity cap of 10.
+- Two new outputs (`diagnostics-annotation-count`, `diagnostics-omitted-count`)
+  expose the emission counts; `diagnostic.json` records the emission summary.
+- Annotations are non-authority: they never change the step/job outcome
+  (Actions runner `CommandResult` is untouched by `AddIssue`), the
+  verdict remains `runOutcome.verdict`, and a malformed block is ignored.
+- No new trust root, no Core re-derivation, no Checks API, no diagnostics from
+  declared `source_location`/spec `sourceLines`.
 
 ## Follow-up
 

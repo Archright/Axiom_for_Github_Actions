@@ -1,12 +1,13 @@
 # Integration Contract
 
 Status: **Current adapter contract**, derived from observed Axiom Core behavior at
-release **v0.7.2** (tag `v0.7.2`, source commit
-`7b1130137af3188f679fc6b66fbf38f1a317aac9`, 2026-12-27, immutable) and previous
-release **v0.7.1** (`ef41100e...`, 2026-12-09), plus the Core contract documents
-(`docs/spec/ci_result_contract.md`, `docs/spec/runtime_contract.md`,
-`docs/spec/schemas/axiom.ci-result.v1.schema.json` — unchanged between
-`26f8c554...` and `7b113013...`). Items marked `UNKNOWN` are not contracted and
+release **v0.7.3** (tag `v0.7.3`, source commit
+`9ca38028b784b55a7ebe1494ae240c77afe71135`, 2026-12-27, immutable), previous
+release **v0.7.2** (`7b113013...`, 2026-12-27) and **v0.7.1** (`ef41100e...`,
+2026-12-09), plus the Core contract documents
+(`docs/spec/ci_result_contract.md` §3.8, `docs/spec/runtime_contract.md`,
+`docs/spec/schemas/axiom.ci-result.v1.schema.json` — the P6 schema revision is
+the one at `9ca38028...`). Items marked `UNKNOWN` are not contracted and
 must not be relied on.
 
 The adapter selects its contract mode from the verified manifest alone:
@@ -14,8 +15,22 @@ The adapter selects its contract mode from the verified manifest alone:
 - **`legacy`** (manifest has no `runtimeContractSha256`; e.g. official `v0.7.1`):
   the static declared-pin path and mechanical exit projection below.
 - **`ci-result`** (manifest carries `runtimeContractSha256`; official `v0.7.2`
-  and later): Core's P1/P2/P3/P5 contract surface as described in §1.6. CI jobs
-  pinned to `v0.7.2` exercise this mode end to end.
+  and later): Core's P1/P2/P3/P5 contract surface as described in §1.6, plus
+  the optional P6 `diagnostics` surface (§1.6.1) on `v0.7.3` and later. CI jobs
+  pinned to `v0.7.3` exercise this mode end to end.
+
+Release-bundle facts verified for v0.7.3 (from the GitHub release assets):
+
+| Field | Value |
+|---|---|
+| `manifest.version` / `tag` | `0.7.3` / `v0.7.3` |
+| `sourceCommit` / `buildSha` | `9ca38028b784b55a7ebe1494ae240c77afe71135` |
+| `bundleSha256` | `2a4d441e563761a1204cf1fa07670ba317c48be3b69811ae359e7600f4b88c4a` |
+| `binarySha256` | `d750f2e3287657f7dcb145ee6eb110b28ab0a474aafe78567c0f18c307c65e96` |
+| `runtimeContractSha256` | `efe6e6c7178f3fd3652be53b4cacd1112842ffdf190d164a8e699e35e5b59434` |
+| bundled `config/runtime/axiom.runtime-contract.json` `axiomVersion` | `0.7.3` (sha256 matches `runtimeContractSha256`) |
+| `ax version --preflight --json` on linux-x86_64 | `READY`, `ok=true`, `blockers=[]`, `lanes=[]` |
+| new on top of v0.7.2 | optional `diagnostics` block (`axiom.ci-diagnostics.v1`) in `ax report --ci-result` |
 
 Release-bundle facts verified for v0.7.2 (from the GitHub release assets):
 
@@ -95,7 +110,8 @@ Axiom Core's exit mapping (`src/cli/cli_outcome.nim`):
 
 Inputs: `axiom-release-tag`, `proposals-path`, `subject-path`,
 `subject-repository`, `artifact-name`.
-Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`.
+Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
+`diagnostics-annotation-count`, `diagnostics-omitted-count`.
 
 - `exit-code` is always the exact `ax prove` process exit code.
 - `verdict`: in `ci-result` mode, Core's `runOutcome.verdict` from the validated
@@ -104,6 +120,12 @@ Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`.
 - `ci-result-path`: in `ci-result` mode, path to the validated
   `axiom.ci-result.v1` document in the diagnostic directory; empty in `legacy`
   mode or when the result document was not valid.
+- `diagnostics-annotation-count` / `diagnostics-omitted-count`: counts of
+  GitHub workflow annotations emitted from Core's optional
+  `axiom.ci-diagnostics.v1` block and of items not emitted because the
+  per-severity platform cap (10) was reached. Both are `0` when the release or
+  the result carries no valid diagnostics block; see §1.6.1. Annotations are
+  non-authority and never change `verdict` or `exit-code`.
 
 `proposals-path` and `subject-path` are workspace-relative and must not escape
 the workspace. Subject identity is the 40-hex SHA-1 HEAD of `subject-path`
@@ -118,8 +140,11 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
 
 - `diagnostic.json` (`schemaVersion: axiom.github.diagnostic.v1`), including
   `axiomRelease.runtimeContractSha256`, `subject.bindingMode`,
-  `result.contractMode` (`legacy` or `ci-result`), and
-  `result.canonicalCiResultValid`
+  `result.contractMode` (`legacy` or `ci-result`),
+  `result.canonicalCiResultValid`, and `diagnostics` (the adapter's own
+  emission summary: `present`, `valid`, `totalCount`, `itemsCount`,
+  `annotationCount`, `omittedCount`, `emittedBySeverity`,
+  `omittedBySeverity`)
 - `attestation-verified.json` (output of `gh attestation verify --format json`)
 - `ax-version.txt`
 - `ax_prove.log`
@@ -162,7 +187,7 @@ Activated only when the verified release manifest carries a 64-hex
 4. Only when `ax prove` exits 0 or 1 and proof state was persisted, runs
    `AXIOM_ROOT=<bundle> ax report --ci-result --state-file <state>
    --subject-root <subject>`. Consumes stdout only when exit is 0/1 and
-   `axiom.ci-result.v1` validation passes:
+   that `axiom.ci-result.v1` validation passes (see the bullet list below):
    - `schemaVersion == "axiom.ci-result.v1"`, `state.schemaVersion ==
      "axiom.report.v1"`, 64-hex `state.canonicalRunDigest`;
    - `producer.name == "ax"`, `producer.axiomVersion` equals the release
@@ -193,6 +218,45 @@ not invoked and the mechanical exit projection applies (`INTERNAL_ERROR`,
 `INVALID_INPUT`, `NOT_CURRENT`). Unknown optional fields in the document are
 ignored by the jq validation; required fields and closed vocabularies are
 checked.
+
+### 1.6.1 Optional Core diagnostics → GitHub annotations (P6, v0.7.3+)
+
+`v0.7.3` adds the optional top-level `diagnostics` block
+(`axiom.ci-diagnostics.v1`, Core contract §3.8) to `axiom.ci-result.v1`. The
+block is additive and non-authority; a state with no governed unit omits it
+and produces the unchanged v0.7.2 document shape. The adapter consumes it only
+when `ci-result` validation succeeded and the block is present:
+
+1. Validates the block with `scripts/lib/ci_diagnostics.sh`
+   (`ci_diagnostics_validate`): schema id, closed `code`/`severity` pairing
+   (`unit.disproved`/`error`, `unit.unresolved`/`warning`,
+   `unit.verified`/`info`), non-empty `message`, `location` either `null` or an
+   object with exactly `{file, line, endLine, symbol, blobSha256}`, safe
+   workspace-relative `file` (no leading `/`, no `\`, no empty/`.`/`..`
+   segment, no control characters), `1 <= line <= endLine`, 64-hex
+   `blobSha256`; `totalCount >= 0`, `truncated == (totalCount > 100)`, at most
+   100 items, items sorted ascending and unique by `unit`.
+2. Renders each item as a GitHub workflow annotation with the Core `severity`
+   mapped 1:1 (`error` → `::error`, `warning` → `::warning`, `info` →
+   `::notice`; never promoted). Resolved locations become
+   `file=,line=,endLine=,title=` properties; `location: null` items become
+   title-only annotations. Message/property escaping follows the Actions
+   toolkit (`%` → `%25`, CR → `%0D`, LF → `%0A`; properties also `:` → `%3A`,
+   `,` → `%2C`).
+3. Caps each severity type at 10 annotations (the Actions runner keeps at most
+   10 issues per type per step) and counts the rest as omitted; the totals are
+   recorded in `diagnostic.json` and the two `diagnostics-*-count` outputs.
+4. A block that fails validation is **ignored**: no annotation is emitted, the
+   step prints a warning, `diagnostic.json` records `diagnostics.valid=false`,
+   and `verdict`/`exit-code` stay exactly what Core returned (never promoted,
+   never altered). A missing block yields `diagnostics.present=false`.
+
+Annotation commands are non-authority: in the Actions runner
+(`IssueCommandExtension`) they call `AddIssue` and never change the step or
+job outcome, which is decided by the process exit code, and the adapter's
+`verdict` remains Core's `runOutcome.verdict`. Annotations (and the diagnostics
+block itself) are not proof of correctness; they are Core-reported diagnostic
+pointers only.
 
 **Core overlay blob pins (v0.7.2 behavior, confirmed by Core).** Before
 dispatch, Core verifies the blob pin of every presence-optional overlay whose
@@ -230,10 +294,16 @@ stays inert for ticket-wait and passes.
     `INCONCLUSIVE` when `repoRoot` subject binding does not match the proof
     run subject (Core main/v0.7.2). The adapter consumes `ax report --ci-result`
     instead (§1.6), never `ax report --json`.
-- No GitHub Check annotations / file:line annotations: the canonical report
-  and `display.units[]`/`display.propositions[]` carry no stable file/line
-  fields. Overlay specs and proposition `source_location` are not a stable
-  annotation contract.
+- ~~No GitHub Check annotations / file:line annotations~~ — **superseded in
+  v0.7.3** for the optional `diagnostics` block (§1.6.1). Until v0.7.2 the
+  canonical report and `display.units[]`/`display.propositions[]` carried no
+  stable file/line fields, and overlay specs / proposition `source_location`
+  remain intake metadata, never an annotation contract. With v0.7.3, Core may
+  resolve a unit location from the measured checkout bytes (bound to the
+  recorded module blob digest) and the adapter renders those Core-resolved
+  locations as non-authority GitHub workflow annotations. The adapter never
+  resolves, guesses, or re-derives a location, and does not call the Checks
+  API.
 - No Evidence Bundle v2 / `evidence-verify` / portable certificate: the
   `evidence-verify` binary is a Makefile target and not present in the v0.7.1
   or v0.7.2 release assets.
@@ -289,13 +359,14 @@ stays inert for ticket-wait and passes.
 | P3 | Official runtime contract and preflight | **Released in v0.7.2** (`axiom.runtime-contract.v1`, `ax version --preflight [--json]`, bundle `config/runtime/axiom.runtime-contract.json` digest-bound by `manifest.runtimeContractSha256`); consumed by this adapter in `ci-result` mode. v0.7.1 ignores `--preflight` (legacy `ax version` output), so the adapter gates the new mode on the manifest field, not on the flag. |
 | P4 | Evidence Bundle v2 / replay distribution | Open. `evidence-verify` not in official release assets; standalone replay CLI absent. |
 | P5 | Public stable JSON schema / minimum fields | **Released in v0.7.2**: `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, contract tests. |
-| P6 | Source location / annotation fields | Open. No stable file:line fields in canonical report/display units; not a GitHub annotation contract. |
+| P6 | Source location / annotation fields | **Released in v0.7.3**: optional additive `diagnostics` block (`axiom.ci-diagnostics.v1`, Core contract §3.8) with Core-resolved unit locations bound to the measured module blob digest; rendered by this adapter as non-authority GitHub workflow annotations (§1.6.1). v0.7.2 and earlier omit the block. |
 
-P1/P2/P3/P5 are now satisfied by the official `v0.7.2` release; the adapter's CI
-(`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.2` and exercises the
+P1/P2/P3/P5 are satisfied by the official `v0.7.2` release; `v0.7.3` adds the
+optional P6 diagnostics surface. The adapter's CI (`smoke`, `real-subject`,
+`pinned-consumer`) pins the current official release and exercises the
 `ci-result` path end to end (verified locally against the real release assets:
 `INCONCLUSIVE` on the SHA-1 smoke fixture and `FAIL` on the public
-`iftech/nim-libp2p@583f2c2e…` ticket-wait subject). P4/P6 remain open in Core.
+`iftech/nim-libp2p@583f2c2e…` ticket-wait subject). P4 remains open in Core.
 Note that a subject tree containing a module governed by a presence-optional
 Core overlay with a different blob pin is refused by Core (exit 3) before
 verification; the adapter surfaces that as `INVALID_INPUT` with no CI result.

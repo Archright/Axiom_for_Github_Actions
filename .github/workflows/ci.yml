@@ -52,7 +52,8 @@ jobs:
           tar -xzf "$dir/shellcheck.tar.gz" -C "$dir"
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
-            tests/test_exit_projection.sh tests/test_ci_contract.sh scripts/validate.sh
+            scripts/lib/ci_diagnostics.sh tests/test_exit_projection.sh \
+            tests/test_ci_diagnostics.sh tests/test_ci_contract.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -60,7 +61,9 @@ jobs:
           bash -n scripts/run-axiom.sh
           bash -n scripts/lib/exit_projection.sh
           bash -n scripts/lib/ci_contract.sh
+          bash -n scripts/lib/ci_diagnostics.sh
           bash -n tests/test_exit_projection.sh
+          bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
           bash -n scripts/validate.sh
 
@@ -68,6 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/test_exit_projection.sh
+          bash tests/test_ci_diagnostics.sh
           bash tests/test_ci_contract.sh
 
   smoke:
@@ -132,7 +136,7 @@ jobs:
           # job installs the missing packages on the hosted runner image.
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpcre3
-          # v0.7.2's runtime contract (P3) makes z3 4.13.3 REQUIRED and
+          # The runtime contract (P3, v0.7.2+) makes z3 4.13.3 REQUIRED and
           # `ax version --preflight --json` fails closed without it. Pin the
           # official release binary by checksum (same asset/checksum Core CI uses).
           curl -fsSL --retry 3 -o /tmp/z3.zip \
@@ -147,7 +151,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.2
+          axiom-release-tag: v0.7.3
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
@@ -158,15 +162,19 @@ jobs:
           VERDICT: ${{ steps.run-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
           CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
+          DIAG_ANNOTATIONS: ${{ steps.run-axiom.outputs.diagnostics-annotation-count }}
+          DIAG_OMITTED: ${{ steps.run-axiom.outputs.diagnostics-omitted-count }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
+          echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
           test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
           CONTRACT_MODE="$(jq -r '.result.contractMode' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
           echo "contract-mode=$CONTRACT_MODE"
+          jq -e '.diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           case "$EXIT_CODE" in
             0|1)
               test -n "$REPORT_PATH" || { echo "::error::state path missing for exit $EXIT_CODE"; exit 1; }
@@ -190,6 +198,19 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # P6 optional diagnostics (v0.7.3+): when Core emits the block it
+            # must validate structurally and every emitted annotation count must
+            # match the diagnostic summary; verdict/exit above remain unchanged.
+            if jq -e 'has("diagnostics")' "$CI_RESULT_PATH" >/dev/null; then
+              jq -e '.diagnostics.schemaVersion == "axiom.ci-diagnostics.v1"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.valid == true and .diagnostics.present == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+              test "$DIAG_ANNOTATIONS" = "$(jq -r '.diagnostics.annotationCount' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
+              test "$DIAG_OMITTED" = "$(jq -r '.diagnostics.omittedCount' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
+            else
+              jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+              test "$DIAG_ANNOTATIONS" = "0"
+              test "$DIAG_OMITTED" = "0"
+            fi
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
@@ -209,7 +230,7 @@ jobs:
       - name: Checkout real public SHA-1 subject at the bundle-pinned commit
         run: |
           set -euo pipefail
-          # The v0.7.2 release bundle's committed spec
+          # The v0.7.2+ release bundle's committed spec
           # config/spec/nim_libp2p_ticket_wait_truncation.json pins
           # libp2p/protocols/kademlia/protobuf.nim to blob sha256 7c1b8843...
           # at iftech/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227.
@@ -273,7 +294,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.2
+          axiom-release-tag: v0.7.3
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
@@ -285,9 +306,12 @@ jobs:
           VERDICT: ${{ steps.run-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.run-axiom.outputs.report-path }}
           CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
+          DIAG_ANNOTATIONS: ${{ steps.run-axiom.outputs.diagnostics-annotation-count }}
+          DIAG_OMITTED: ${{ steps.run-axiom.outputs.diagnostics-omitted-count }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
+          echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
           test "$EXIT_CODE" = "1"
           test -n "$REPORT_PATH"
           test -f "$REPORT_PATH"
@@ -311,6 +335,26 @@ jobs:
             jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-TICKET-WAIT"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].verification.attempted == true' "$CI_RESULT_PATH" >/dev/null
+            # P6 optional diagnostics (v0.7.3+): the ticket-wait unit's resolved
+            # declaration location is emitted from the measured checkout bytes
+            # (declared source_location input is not the source of truth).
+            if jq -e 'has("diagnostics")' "$CI_RESULT_PATH" >/dev/null; then
+              jq -e '.diagnostics.schemaVersion == "axiom.ci-diagnostics.v1"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.valid == true and .diagnostics.present == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+              jq -e '.diagnostics.items | length == 1' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].unit == "libp2p/protocols/kademlia/protobuf.nim::toBytes"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].code == "unit.unresolved"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].severity == "warning"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].location != null' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].location.file == "libp2p/protocols/kademlia/protobuf.nim"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].location.symbol == "toBytes"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].location.line >= 1 and .diagnostics.items[0].location.endLine >= .diagnostics.items[0].location.line' "$CI_RESULT_PATH" >/dev/null
+              test "$DIAG_ANNOTATIONS" = "1"
+              test "$DIAG_OMITTED" = "0"
+            else
+              test "$DIAG_ANNOTATIONS" = "0"
+              test "$DIAG_OMITTED" = "0"
+            fi
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi

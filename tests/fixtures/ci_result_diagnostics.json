@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.8.0",
+    "binarySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "1111111111111111111111111111111111111111",
+    "tree": "2222222222222222222222222222222222222222",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "1111111111111111111111111111111111111111"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "1111111111111111111111111111111111111111"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "1111111111111111111111111111111111111111",
+        "tree": "2222222222222222222222222222222222222222"
+      }
+    },
+    "proposals": null
+  },
+  "runOutcome": {
+    "verdict": "PASS",
+    "basis": "PROVEN",
+    "gateVerdict": "PASS",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": true,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "executionConfigDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "verifierBuildId": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "1111111111111111111111111111111111111111",
+      "tree": "2222222222222222222222222222222222222222"
+    }
+  },
+  "exit": {
+    "axis": "CONTINUE",
+    "exitCode": 0
+  },
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "code": "unit.unresolved",
+        "severity": "warning",
+        "message": "Axiom unit libp2p/protocols/kademlia/protobuf.nim::toBytes: verification unresolved (run verdict FAIL; claimOutcome=clDisproved, rowStatus=failed, machineEstablished=false)",
+        "location": {
+          "file": "libp2p/protocols/kademlia/protobuf.nim",
+          "line": 177,
+          "endLine": 188,
+          "symbol": "toBytes",
+          "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+        }
+      }
+    ]
+  }
+}

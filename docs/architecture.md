@@ -80,33 +80,34 @@ Out of scope by design (adopted decisions):
 
 ## 4. Trust and supply-chain model
 
-### 4.1 Release identity (verified on official v0.7.2)
+### 4.1 Release identity (verified on official v0.7.3)
 
-- Release tag and name: `v0.7.2` (immutable, published 2026-12-27),
-  source commit `7b1130137af3188f679fc6b66fbf38f1a317aac9`.
+- Release tag and name: `v0.7.3` (immutable, published 2026-12-27),
+  source commit `9ca38028b784b55a7ebe1494ae240c77afe71135`.
 - Assets (4):
-  - `axiom-bundle-v0.7.2-linux-x86_64.tar.gz`
-    (sha256 `c9bbda5f4846a261ddbd290df5ef0af02c8d8c83e9e33f4aa11e2d60e3697c09`)
+  - `axiom-bundle-v0.7.3-linux-x86_64.tar.gz`
+    (sha256 `2a4d441e563761a1204cf1fa07670ba317c48be3b69811ae359e7600f4b88c4a`)
   - `manifest.json` (`schemaVersion: axiom.release-bundle.manifest.v1`,
-    sha256 `a467e1215941d9dcf98ecf4882ffaaa083551192f18a81747c664ee648b68599`)
+    sha256 `50c24c526913dc403cd28e610253bc5e76ba21a100ea6c89b2989347e9020e06`)
   - `SHA256SUMS` (covers tarball + manifest)
   - `attestation-bundle.jsonl`
-- Tarball top-level directory: `axiom-v0.7.2-linux-x86_64/`.
-- `manifest.version` is `0.7.2` (no `v`), `manifest.tag` is `v0.7.2`,
+- Tarball top-level directory: `axiom-v0.7.3-linux-x86_64/`.
+- `manifest.version` is `0.7.3` (no `v`), `manifest.tag` is `v0.7.3`,
   `manifest.binarySha256` is
-  `9db3bf48659ed1e65df3b0b403544d2a85a1cb46eda3ea8a24814d9d6b3e87b9`, and
+  `d750f2e3287657f7dcb145ee6eb110b28ab0a474aafe78567c0f18c307c65e96`, and
   `manifest.runtimeContractSha256` is
-  `e9848f2f67836b6058375432312d72e4def276faa0143b601e988c515733616f`
+  `efe6e6c7178f3fd3652be53b4cacd1112842ffdf190d164a8e699e35e5b59434`
   (matching the bundled `config/runtime/axiom.runtime-contract.json`).
 - The release workflow imports `release-ship.yml`; the artifact attestation is
   produced by `actions.attest-build-provenance` with
   `subject-path: .../axiom-bundle-*.tar.gz`.
-- `v0.7.1` (source `ef41100e...`) remains the previous release and has no
-  `runtimeContractSha256`.
+- Previous releases: `v0.7.2` (source `7b113013...`, bundle sha256
+  `c9bbda5f...`, binary `9db3bf48...`, runtime contract `e9848f2f...`) and
+  `v0.7.1` (source `ef41100e...`, no `runtimeContractSha256`).
 
 ### 4.2 What the attestation actually covers
 
-Verified against the v0.7.1 and v0.7.2 assets:
+Verified against the v0.7.1, v0.7.2 and v0.7.3 assets:
 
 | Artifact | Attested? | Covered by `SHA256SUMS`? |
 |---|---|---|
@@ -189,9 +190,10 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: five inputs, four outputs
-  (`exit-code`, `verdict`, `report-path`, `ci-result-path`), one bash step plus
-  the pinned upload step.
+- **`action.yml`** — Composite Action metadata: five inputs, six outputs
+  (`exit-code`, `verdict`, `report-path`, `ci-result-path`,
+  `diagnostics-annotation-count`, `diagnostics-omitted-count`), one bash step
+  plus the pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
   `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
@@ -199,10 +201,19 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   and `axiom.runtime-preflight.v1` documents against the release binary,
   checkout identity, and binding mode; `ci_result_verdict` prints Core's
   `runOutcome.verdict` verbatim.
+- **`scripts/lib/ci_diagnostics.sh`** — validation and rendering of Core's
+  optional `axiom.ci-diagnostics.v1` block (`axiom.ci-result.v1` `diagnostics`)
+  as non-authority GitHub workflow annotations: Core `severity` mapped 1:1 to
+  `::error`/`::warning`/`::notice`, Actions toolkit escaping
+  (`gha_escape_data`/`gha_escape_property`), path safety, per-severity cap of
+  10, emission summary. Diagnostics never change the verdict or exit code, and
+  a malformed block is ignored.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
-  preflight/run → consume CI result or project exit → persist.
-- **`tests/test_exit_projection.sh`**, **`tests/test_ci_contract.sh`** — unit
-  tests using synthetic contract fixtures (`tests/fixtures/`).
+  preflight/run → consume CI result or project exit → render optional
+  diagnostics → persist.
+- **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
+  **`tests/test_ci_contract.sh`** — unit tests using synthetic contract
+  fixtures (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.
@@ -260,8 +271,11 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    canonical external-subject CI result (P2), runtime contract/preflight (P3),
    public schema (P5). **Released in official `v0.7.2`** and **consumed by this
    adapter** in `ci-result` mode (manifest `runtimeContractSha256` gate). CI
-   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.2` and exercises the
-   canonical `axiom.ci-result.v1` path end to end. P4/P6 remain open in Core.
+   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.3` and exercises the
+   canonical `axiom.ci-result.v1` path end to end. `v0.7.3` adds the optional
+   P6 diagnostics surface (Core-resolved unit locations rendered as
+   non-authority GitHub workflow annotations; see
+   `docs/integration-contract.md` §1.6.1). P4 remains open in Core.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
@@ -282,4 +296,6 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    pinned caller reference are exercised in CI; additional platforms remain open
    and are not advertised.
 5. **Evidence expansion**: Evidence Bundle/replay and richer GitHub diagnostics
-   only after Core publishes and distributes the relevant interfaces (P4–P6).
+   only after Core publishes and distributes the relevant interfaces (P4).
+   P6 (Core-resolved diagnostics rendered as non-authority GitHub workflow
+   annotations) is released in official `v0.7.3` and consumed by this adapter.
