@@ -1,0 +1,6 @@
+{
+  "schema": "axiom.cert-capsule-export.v1",
+  "verdict": "PASS",
+  "detail": "",
+  "out": "/tmp/axiom-capsule"
+}

@@ -20,10 +20,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/ci_contract.sh"
 # shellcheck source=lib/ci_diagnostics.sh
 . "$SCRIPT_DIR/lib/ci_diagnostics.sh"
+# shellcheck source=lib/ci_capsule.sh
+. "$SCRIPT_DIR/lib/ci_capsule.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
 CI_RESULT_PATH=""
+CAPSULE_STATUS="not-attempted"
+CAPSULE_PATH=""
+CAPSULE_VERDICT=""
+CAPSULE_CLAIM_STATUS=""
+CAPSULE_PROVENANCE_STATUS=""
 
 write_output() {
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -40,6 +47,11 @@ fail() {
   write_output ci-result-path ""
   write_output diagnostics-annotation-count ""
   write_output diagnostics-omitted-count ""
+  write_output capsule-status ""
+  write_output capsule-path ""
+  write_output capsule-verdict ""
+  write_output capsule-claim-status ""
+  write_output capsule-provenance-status ""
   if [ -n "$DIAG_DIR" ] && [ -d "$DIAG_DIR" ]; then
     printf '%s\n' "$msg" > "$DIAG_DIR/adapter-error.txt"
   fi
@@ -64,6 +76,11 @@ finalize_outputs() {
   write_output ci-result-path "$4"
   write_output diagnostics-annotation-count "$5"
   write_output diagnostics-omitted-count "$6"
+  write_output capsule-status "$7"
+  write_output capsule-path "$8"
+  write_output capsule-verdict "$9"
+  write_output capsule-claim-status "${10}"
+  write_output capsule-provenance-status "${11}"
 }
 
 TAG="${INPUT_AXIOM_RELEASE_TAG:-}"
@@ -416,6 +433,42 @@ else
   ci_diagnostics_absent_summary "$DIAGNOSTICS_SUMMARY"
 fi
 
+# --- 3c. Optional Core evidence capsule (P4 A2, v0.8.0+) --------------------
+# Non-authority: a separate follow-up command pair after an in-contract prove
+# run. The export re-executes the recorded replay harness and never touches
+# the prove exit or runOutcome; this adapter never changes the verdict or exit
+# code from a capsule outcome and never promotes a claim status. Attempted only
+# when the verified manifest version is >= 0.8.0, prove exited 0/1 and a proof
+# state was persisted. Any export refusal (e.g. no replay-confirmed disproof,
+# or a bundle without the policy bytes) is recorded honestly as not-produced.
+CAPSULE_SUMMARY="$DIAG_DIR/capsule-summary.json"
+if [ "$ACCOUNTING_BROKEN" = "false" ]; then
+  capsule_consume "$BUNDLE_ROOT" "$AX_BIN" "$STATE_DIR" "$STATE_SRC" "$DIAG_DIR" \
+    "$MANIFEST_VERSION" "$AX_EXIT" "$STATE_PRESENT"
+else
+  # A broken in-contract accounting run never attempts capsule export.
+  CAPSULE_STATUS="not-attempted"
+  CAPSULE_PATH=""
+  CAPSULE_VERDICT=""
+  CAPSULE_CLAIM_STATUS=""
+  CAPSULE_PROVENANCE_STATUS=""
+  CAPSULE_SUPPORTED_JSON="false"
+  if capsule_version_supported "$MANIFEST_VERSION"; then
+    CAPSULE_SUPPORTED_JSON="true"
+  fi
+  jq -n --argjson supported "$CAPSULE_SUPPORTED_JSON" '{
+    supported: $supported,
+    attempted: false,
+    status: "not-attempted",
+    capsulePath: "",
+    export: {present: false, valid: false, exitCode: null, verdict: null, detail: null},
+    verify: {present: false, valid: false, exitCode: null, verdict: null, detail: null,
+             capsuleIntegrity: null, claimStatus: null, assessmentCompleteness: null,
+             provenanceAnchorStatus: null}
+  }' > "$CAPSULE_SUMMARY"
+  CAPSULE_STATUS="$(jq -r '.status' "$CAPSULE_SUMMARY")"
+fi
+
 # --- 4. Diagnostic artifact + outputs ----------------------------------------
 jq -n \
   --arg axiom_release_tag "$TAG" \
@@ -436,6 +489,7 @@ jq -n \
   --argjson ci_result_valid "$CI_RESULT_VALID" \
   --argjson state_persisted "$STATE_PRESENT" \
   --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
+  --slurpfile capsule_summary "$CAPSULE_SUMMARY" \
   '{
     schemaVersion: "axiom.github.diagnostic.v1",
     axiomRelease: {
@@ -463,7 +517,8 @@ jq -n \
       canonicalCiResultValid: $ci_result_valid
     },
     statePersisted: $state_persisted,
-    diagnostics: ($diagnostics_summary[0] // null)
+    diagnostics: ($diagnostics_summary[0] // null),
+    capsule: ($capsule_summary[0] // null)
   }' > "$DIAG_DIR/diagnostic.json" \
   || fail "failed to write diagnostic.json"
 
@@ -489,6 +544,11 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     elif [ "$DIAGNOSTICS_PRESENT" = "true" ]; then
       echo "| Core diagnostics | present but invalid (ignored) |"
     fi
+    if [ "$CAPSULE_STATUS" = "produced" ]; then
+      echo "| Core evidence capsule | produced (\`capsule-verify\` \`$CAPSULE_VERDICT\`; claim \`$CAPSULE_CLAIM_STATUS\`; provenance \`$CAPSULE_PROVENANCE_STATUS\`) — non-authority |"
+    else
+      echo "| Core evidence capsule | not produced (\`$CAPSULE_STATUS\`) — non-authority |"
+    fi
     echo ""
     if [ "$CI_RESULT_VALID" = "true" ]; then
       echo "The verdict above is Core's canonical \`runOutcome.verdict\` from \`ax report --ci-result\` (axiom.ci-result.v1), not an independent judgement by this Action."
@@ -501,7 +561,9 @@ fi
 DIAG_ANNOTATION_COUNT="$(jq -r '.annotationCount // 0' "$DIAGNOSTICS_SUMMARY")"
 DIAG_OMITTED_COUNT="$(jq -r '.omittedCount // 0' "$DIAGNOSTICS_SUMMARY")"
 finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH" \
-  "$DIAG_ANNOTATION_COUNT" "$DIAG_OMITTED_COUNT"
+  "$DIAG_ANNOTATION_COUNT" "$DIAG_OMITTED_COUNT" \
+  "$CAPSULE_STATUS" "$CAPSULE_PATH" "$CAPSULE_VERDICT" \
+  "$CAPSULE_CLAIM_STATUS" "$CAPSULE_PROVENANCE_STATUS"
 
 if [ "$ACCOUNTING_BROKEN" = "true" ]; then
   echo "::error::Axiom run accounting broken (ax prove exit $AX_EXIT; see diagnostic directory)"

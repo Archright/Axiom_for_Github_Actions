@@ -86,7 +86,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@eb29a78ff1e04f9ef7097aafd9b177d7d12075dcfef89f6089a771330fd3388a
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.3
+          axiom-release-tag: v0.8.0
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
@@ -99,10 +99,14 @@ jobs:
           CI_RESULT_PATH: ${{ steps.pinned-axiom.outputs.ci-result-path }}
           DIAG_ANNOTATIONS: ${{ steps.pinned-axiom.outputs.diagnostics-annotation-count }}
           DIAG_OMITTED: ${{ steps.pinned-axiom.outputs.diagnostics-omitted-count }}
+          CAPSULE_STATUS: ${{ steps.pinned-axiom.outputs.capsule-status }}
+          CAPSULE_PATH: ${{ steps.pinned-axiom.outputs.capsule-path }}
+          CAPSULE_VERDICT: ${{ steps.pinned-axiom.outputs.capsule-verdict }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
+          echo "capsule-status=${CAPSULE_STATUS:-<unset>} path=${CAPSULE_PATH:-<unset>}"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
@@ -139,6 +143,20 @@ jobs:
             jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$DIAG_ANNOTATIONS" = "0"
             test "$DIAG_OMITTED" = "0"
+            # P4 A2 optional evidence capsule (non-authority): when the
+            # referenced pinned action emits the capsule summary fields, assert
+            # the honest `not-produced` outcome on v0.8.0; an older pinned
+            # action (pre-P4 consumption) omits them.
+            if jq -e '.capsule != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null 2>&1; then
+              jq -e '.capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+              test "$CAPSULE_STATUS" = "not-produced"
+              test -z "$CAPSULE_PATH"
+              test -z "$CAPSULE_VERDICT"
+              jq -e '.capsule.status == "not-produced"
+                     and .capsule.export.present == true
+                     and .capsule.export.valid == true
+                     and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            fi
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi

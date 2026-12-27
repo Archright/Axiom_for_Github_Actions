@@ -1,0 +1,10 @@
+{
+  "schema": "axiom.cert-capsule-verify.v1",
+  "verdict": "FAIL",
+  "detail": "unsupported claim kind 'adopted_model'; v1 capsule verification supports only replay_observation (direct_proof/adopted_model/multi-claim capsules are unsupported)",
+  "capsuleIntegrity": "PASS",
+  "claimAssessments": [],
+  "claimStatus": "UNKNOWN",
+  "assessmentCompleteness": "INCOMPLETE",
+  "provenanceAnchorStatus": "UNKNOWN"
+}

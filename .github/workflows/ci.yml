@@ -52,8 +52,9 @@ jobs:
           tar -xzf "$dir/shellcheck.tar.gz" -C "$dir"
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
-            scripts/lib/ci_diagnostics.sh tests/test_exit_projection.sh \
-            tests/test_ci_diagnostics.sh tests/test_ci_contract.sh scripts/validate.sh
+            scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
+            tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
+            tests/test_ci_contract.sh tests/test_ci_capsule.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -62,9 +63,11 @@ jobs:
           bash -n scripts/lib/exit_projection.sh
           bash -n scripts/lib/ci_contract.sh
           bash -n scripts/lib/ci_diagnostics.sh
+          bash -n scripts/lib/ci_capsule.sh
           bash -n tests/test_exit_projection.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
+          bash -n tests/test_ci_capsule.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
@@ -73,6 +76,7 @@ jobs:
           bash tests/test_exit_projection.sh
           bash tests/test_ci_diagnostics.sh
           bash tests/test_ci_contract.sh
+          bash tests/test_ci_capsule.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -151,7 +155,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.3
+          axiom-release-tag: v0.8.0
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
@@ -164,10 +168,16 @@ jobs:
           CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
           DIAG_ANNOTATIONS: ${{ steps.run-axiom.outputs.diagnostics-annotation-count }}
           DIAG_OMITTED: ${{ steps.run-axiom.outputs.diagnostics-omitted-count }}
+          CAPSULE_STATUS: ${{ steps.run-axiom.outputs.capsule-status }}
+          CAPSULE_PATH: ${{ steps.run-axiom.outputs.capsule-path }}
+          CAPSULE_VERDICT: ${{ steps.run-axiom.outputs.capsule-verdict }}
+          CAPSULE_CLAIM_STATUS: ${{ steps.run-axiom.outputs.capsule-claim-status }}
+          CAPSULE_PROVENANCE_STATUS: ${{ steps.run-axiom.outputs.capsule-provenance-status }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
+          echo "capsule-status=${CAPSULE_STATUS:-<unset>} path=${CAPSULE_PATH:-<unset>}"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
@@ -211,6 +221,20 @@ jobs:
               test "$DIAG_ANNOTATIONS" = "0"
               test "$DIAG_OMITTED" = "0"
             fi
+            # P4 A2 optional evidence capsule (v0.8.0+): non-authority. The
+            # smoke fixture has no replay-confirmed disproof, so export is
+            # attempted and refused honestly (`not-produced`); the capsule
+            # outcome must never change verdict/exit.
+            jq -e '.capsule != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$CAPSULE_STATUS" = "not-produced"
+            test -z "$CAPSULE_PATH"
+            test -z "$CAPSULE_VERDICT"
+            jq -e '.capsule.status == "not-produced"
+                   and .capsule.export.present == true
+                   and .capsule.export.valid == true
+                   and .capsule.export.verdict == "FAIL"
+                   and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
@@ -294,7 +318,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.3
+          axiom-release-tag: v0.8.0
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
@@ -308,10 +332,16 @@ jobs:
           CI_RESULT_PATH: ${{ steps.run-axiom.outputs.ci-result-path }}
           DIAG_ANNOTATIONS: ${{ steps.run-axiom.outputs.diagnostics-annotation-count }}
           DIAG_OMITTED: ${{ steps.run-axiom.outputs.diagnostics-omitted-count }}
+          CAPSULE_STATUS: ${{ steps.run-axiom.outputs.capsule-status }}
+          CAPSULE_PATH: ${{ steps.run-axiom.outputs.capsule-path }}
+          CAPSULE_VERDICT: ${{ steps.run-axiom.outputs.capsule-verdict }}
+          CAPSULE_CLAIM_STATUS: ${{ steps.run-axiom.outputs.capsule-claim-status }}
+          CAPSULE_PROVENANCE_STATUS: ${{ steps.run-axiom.outputs.capsule-provenance-status }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
+          echo "capsule-status=${CAPSULE_STATUS:-<unset>} path=${CAPSULE_PATH:-<unset>}"
           test "$EXIT_CODE" = "1"
           test -n "$REPORT_PATH"
           test -f "$REPORT_PATH"
@@ -355,6 +385,19 @@ jobs:
               test "$DIAG_ANNOTATIONS" = "0"
               test "$DIAG_OMITTED" = "0"
             fi
+            # P4 A2 optional evidence capsule (v0.8.0+): non-authority. The
+            # hosted runner has no replay toolchain/replay-confirmed disproof,
+            # so the real-subject run does not produce a capsule; the honest
+            # outcome (`not-produced`) must never change verdict/exit.
+            jq -e '.capsule != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$CAPSULE_STATUS" = "not-produced"
+            test -z "$CAPSULE_PATH"
+            test -z "$CAPSULE_VERDICT"
+            jq -e '.capsule.status == "not-produced"
+                   and .capsule.export.present == true
+                   and .capsule.export.valid == true
+                   and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi

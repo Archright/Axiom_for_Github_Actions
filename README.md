@@ -17,13 +17,15 @@ The repository contains:
 
 - `action.yml` — a Composite Action entry point.
 - `scripts/run-axiom.sh` — the verification/execution wrapper, with pure
-  `scripts/lib/exit_projection.sh` and `scripts/lib/ci_contract.sh` libraries and
+  `scripts/lib/exit_projection.sh`, `scripts/lib/ci_contract.sh`,
+  `scripts/lib/ci_diagnostics.sh`, and `scripts/lib/ci_capsule.sh` libraries and
   `scripts/validate.sh` local checks.
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
   caller can pin this Action by its full commit SHA (`eb29a78…`, running
-  `v0.7.3` in `ci-result` mode with the P6 diagnostics summary asserted).
+  `v0.8.0` in `ci-result` mode with the P6 diagnostics summary and the P4 A2
+  capsule follow-up summary asserted).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against
@@ -32,7 +34,10 @@ endings (`.gitattributes`). Official **v0.7.2** (`7b113013...`,
 2026-12-27) is the first release whose manifest carries
 `runtimeContractSha256`; official **v0.7.3** (`9ca38028...`, 2026-12-27) adds
 the optional Core-resolved `diagnostics` surface rendered as non-authority
-GitHub annotations. `v0.7.1` and earlier stay on the legacy path. Callers
+GitHub annotations; official **v0.8.0** (`01d1055f...`, 2026-12-28) adds the
+separate evidence-capsule CLI surfaces (`ax cert capsule-export`,
+`ax cert capsule-verify --json`, `axiom.cert-capsule-verify.v1`) consumed as a
+non-authority follow-up. `v0.7.1` and earlier stay on the legacy path. Callers
 should pin the Action by its full commit SHA, for example
 `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
 repository uses 64-hex commit IDs, which the Actions runner accepts as
@@ -54,6 +59,11 @@ full-length commit SHAs).
 | `ci-result-path` | Path to the canonical `axiom.ci-result.v1` document inside the diagnostic directory when the release carries Core's CI contract; empty otherwise. |
 | `diagnostics-annotation-count` | Number of GitHub workflow annotations emitted from Core's optional `axiom.ci-diagnostics.v1` block (non-authority; at most 10 per severity type). `0` when the release or result carries no valid diagnostics block. |
 | `diagnostics-omitted-count` | Number of Core diagnostic items not emitted because the per-severity platform cap (10) was reached; `0` when nothing was omitted. |
+| `capsule-status` | Evidence-capsule follow-up outcome (non-authority; never changes `verdict` or `exit-code`): `unsupported` before `v0.8.0`, `not-attempted` when prove did not complete in-contract, `produced` when export and verify both PASS, `not-produced` otherwise. |
+| `capsule-path` | Path to the diagnostic artifact's `capsule/` directory when `capsule-status=produced`; empty otherwise. |
+| `capsule-verdict` | Core's `verdict` from the validated `axiom.cert-capsule-verify.v1` document (`PASS`/`FAIL`) when `produced`; empty otherwise. |
+| `capsule-claim-status` | Core's `claimStatus` (`PASS`/`FAIL`/`UNKNOWN`) from the validated verify document when `produced`; empty otherwise. |
+| `capsule-provenance-status` | Core's `provenanceAnchorStatus` (`PASS`/`FAIL`/`UNKNOWN`, `UNKNOWN` on the offline path) when `produced`; empty otherwise. |
 
 ## Core CI contract mode
 
@@ -108,8 +118,36 @@ outcome.
 
 Official `v0.7.2` carries the P1/P2/P3/P5 CI contract (manifest
 `runtimeContractSha256` `e9848f2f...733616f`) without `diagnostics`; `v0.7.3`
-adds the optional P6 diagnostics block. `v0.7.1` and earlier stay on the
-legacy path.
+adds the optional P6 diagnostics block; `v0.8.0` adds the evidence-capsule
+follow-up. `v0.7.1` and earlier stay on the legacy path.
+
+### Evidence capsule follow-up (P4 A2, v0.8.0+)
+
+Releases from `v0.8.0` onward expose `ax cert capsule-export --state-file
+<state> --out <dir> --json` (`axiom.cert-capsule-export.v1`) and
+`ax cert capsule-verify --capsule <dir> --json`
+(`axiom.cert-capsule-verify.v1`) as separate commands (`ax prove --capsule-out`
+is removed). After an in-contract prove run (exit 0/1 with persisted state) the
+Action attempts export, then verify only when export PASSed, and validates both
+documents fail-closed:
+
+- `capsule-status=produced` only when both validate and PASS; the capsule
+  directory, export/verify documents, and `capsule-summary.json` are retained
+  in the diagnostic artifact and the five `capsule-*` outputs are populated
+  from Core's validated verify document.
+- Any export refusal, malformed document, or verify failure yields
+  `capsule-status=not-produced` (with Core's refusal detail recorded verbatim)
+  and removes the capsule directory.
+- Non-authority: capsule results never change `verdict`, `exit-code`, or the
+  step/job outcome. The verify `verdict` verifies the capsule directory and
+  consumer recomputation, not the subject; `claimStatus` and
+  `provenanceAnchorStatus` stay `UNKNOWN` on the offline path and are never
+  promoted.
+- The Action never provisions the replay toolchain (Nim, Lean/Z3, replay
+  dependency roots). The official v0.8.0 bundle does not carry
+  `config/policy/merge_admission.json`, which `capsule-export` requires for
+  `policyScope`, so on the official bundle export fails closed
+  (`policy file unreadable`) and the honest outcome is `not-produced`.
 
 In `ci-result` mode Core validates the subject checkout fail-closed: the
 worktree must be clean, the `origin` remote must match the declared
@@ -150,7 +188,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.3
+          axiom-release-tag: v0.8.0
           proposals-path: .github/axiom/proposals.json
           subject-path: .
           artifact-name: axiom-diagnostic
@@ -196,9 +234,13 @@ HEAD) is rejected fail-closed with an explicit adapter error.
 - It does **not** rewrite a proposals document's subject commit; under Core's
   `execution-bound` contract Core measures the checkout and records the
   declared claim separately, accepting an exact or ancestor declared commit.
-- It does **not** claim Evidence Bundle / portable certificate support; that surface is
-  not part of the official v0.7.2/v0.7.3 distribution as a CI result binding
-  (Core prerequisite P4).
+- It does **not** claim Evidence Bundle v2 / `evidence-verify` support; those
+  surfaces are not part of the official release assets. It does consume
+  v0.8.0's separate evidence-capsule CLI surfaces as a non-authority follow-up,
+  and a capsule result is never a subject verdict.
+- It does **not** provision the replay toolchain or dependency roots that
+  `ax cert capsule-export` re-execution needs; export fails closed without
+  them.
 
 ## Layout
 
@@ -211,9 +253,11 @@ scripts/validate.sh
 scripts/lib/exit_projection.sh
 scripts/lib/ci_contract.sh
 scripts/lib/ci_diagnostics.sh
+scripts/lib/ci_capsule.sh
 tests/test_exit_projection.sh
 tests/test_ci_diagnostics.sh
 tests/test_ci_contract.sh
+tests/test_ci_capsule.sh
 tests/fixtures/
 .github/workflows/ci.yml
 .github/workflows/pinned-consumer.yml
