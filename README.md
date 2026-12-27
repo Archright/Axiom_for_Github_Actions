@@ -23,7 +23,7 @@ The repository contains:
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
-  caller can pin this Action by its full commit SHA (`eb29a78…`, running
+  caller can pin this Action by its full commit SHA (`b4cfea0…`, running
   `v0.8.0` in `ci-result` mode with the P6 diagnostics summary and the P4 A2
   capsule follow-up summary asserted).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
