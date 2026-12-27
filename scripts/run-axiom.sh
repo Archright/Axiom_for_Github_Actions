@@ -18,6 +18,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/exit_projection.sh"
 # shellcheck source=lib/ci_contract.sh
 . "$SCRIPT_DIR/lib/ci_contract.sh"
+# shellcheck source=lib/ci_diagnostics.sh
+. "$SCRIPT_DIR/lib/ci_diagnostics.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
@@ -36,6 +38,8 @@ fail() {
   write_output verdict "UNKNOWN"
   write_output report-path ""
   write_output ci-result-path ""
+  write_output diagnostics-annotation-count ""
+  write_output diagnostics-omitted-count ""
   if [ -n "$DIAG_DIR" ] && [ -d "$DIAG_DIR" ]; then
     printf '%s\n' "$msg" > "$DIAG_DIR/adapter-error.txt"
   fi
@@ -58,6 +62,8 @@ finalize_outputs() {
   write_output verdict "$2"
   write_output report-path "$3"
   write_output ci-result-path "$4"
+  write_output diagnostics-annotation-count "$5"
+  write_output diagnostics-omitted-count "$6"
 }
 
 TAG="${INPUT_AXIOM_RELEASE_TAG:-}"
@@ -389,6 +395,27 @@ if [ "$CONTRACT_MODE" = "ci-result" ] \
   fi
 fi
 
+# --- 3b. Optional Core diagnostics -> GitHub annotations (P6) ----------------
+# Non-authority: annotation commands never change step/job outcome (the runner
+# AddIssue path leaves CommandResult untouched); the verdict and exit code stay
+# Core's own. A malformed diagnostics block is ignored (never promoted and
+# never allowed to alter the verdict), recorded for the diagnostic artifact.
+DIAGNOSTICS_SUMMARY="$DIAG_DIR/diagnostics-summary.json"
+DIAGNOSTICS_PRESENT="false"
+DIAGNOSTICS_VALID="true"
+if [ "$CI_RESULT_VALID" = "true" ] && jq -e 'has("diagnostics")' "$CI_RESULT_PATH" >/dev/null 2>&1; then
+  DIAGNOSTICS_PRESENT="true"
+  if ci_diagnostics_validate "$CI_RESULT_PATH"; then
+    ci_diagnostics_emit "$CI_RESULT_PATH" "$DIAGNOSTICS_SUMMARY"
+  else
+    DIAGNOSTICS_VALID="false"
+    ci_diagnostics_invalid_summary "$DIAGNOSTICS_SUMMARY"
+    echo "::warning::Axiom diagnostics block ignored: not a valid axiom.ci-diagnostics.v1 document" >&2
+  fi
+else
+  ci_diagnostics_absent_summary "$DIAGNOSTICS_SUMMARY"
+fi
+
 # --- 4. Diagnostic artifact + outputs ----------------------------------------
 jq -n \
   --arg axiom_release_tag "$TAG" \
@@ -408,6 +435,7 @@ jq -n \
   --arg runtime_contract_sha256 "$MANIFEST_RUNTIME_CONTRACT_SHA" \
   --argjson ci_result_valid "$CI_RESULT_VALID" \
   --argjson state_persisted "$STATE_PRESENT" \
+  --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
   '{
     schemaVersion: "axiom.github.diagnostic.v1",
     axiomRelease: {
@@ -434,7 +462,8 @@ jq -n \
       contractMode: $contract_mode,
       canonicalCiResultValid: $ci_result_valid
     },
-    statePersisted: $state_persisted
+    statePersisted: $state_persisted,
+    diagnostics: ($diagnostics_summary[0] // null)
   }' > "$DIAG_DIR/diagnostic.json" \
   || fail "failed to write diagnostic.json"
 
@@ -455,6 +484,11 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       echo "| verdict (exit projection) | \`$VERDICT\` |"
     fi
     echo "| proof state persisted | \`$STATE_PRESENT\` |"
+    if [ "$DIAGNOSTICS_PRESENT" = "true" ] && [ "$DIAGNOSTICS_VALID" = "true" ]; then
+      echo "| Core diagnostics | \`$(jq -r '.annotationCount' "$DIAGNOSTICS_SUMMARY")\` annotation(s) emitted, \`$(jq -r '.omittedCount' "$DIAGNOSTICS_SUMMARY")\` omitted (cap) |"
+    elif [ "$DIAGNOSTICS_PRESENT" = "true" ]; then
+      echo "| Core diagnostics | present but invalid (ignored) |"
+    fi
     echo ""
     if [ "$CI_RESULT_VALID" = "true" ]; then
       echo "The verdict above is Core's canonical \`runOutcome.verdict\` from \`ax report --ci-result\` (axiom.ci-result.v1), not an independent judgement by this Action."
@@ -464,7 +498,10 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH"
+DIAG_ANNOTATION_COUNT="$(jq -r '.annotationCount // 0' "$DIAGNOSTICS_SUMMARY")"
+DIAG_OMITTED_COUNT="$(jq -r '.omittedCount // 0' "$DIAGNOSTICS_SUMMARY")"
+finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH" \
+  "$DIAG_ANNOTATION_COUNT" "$DIAG_OMITTED_COUNT"
 
 if [ "$ACCOUNTING_BROKEN" = "true" ]; then
   echo "::error::Axiom run accounting broken (ax prove exit $AX_EXIT; see diagnostic directory)"

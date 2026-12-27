@@ -71,7 +71,7 @@ jobs:
           # installs the missing packages on the hosted runner image.
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpcre3
-          # v0.7.2's runtime contract (P3) makes z3 4.13.3 REQUIRED and
+          # The runtime contract (P3, v0.7.2+) makes z3 4.13.3 REQUIRED and
           # `ax version --preflight --json` fails closed without it. Pin the
           # official release binary by checksum (same asset/checksum Core CI uses).
           curl -fsSL --retry 3 -o /tmp/z3.zip \
@@ -86,7 +86,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@f3a511309f52fc7d01ee313b389071c3b063baa2306244dcbd33958216ad6e08
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.2
+          axiom-release-tag: v0.7.3
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
@@ -97,9 +97,12 @@ jobs:
           VERDICT: ${{ steps.pinned-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.pinned-axiom.outputs.report-path }}
           CI_RESULT_PATH: ${{ steps.pinned-axiom.outputs.ci-result-path }}
+          DIAG_ANNOTATIONS: ${{ steps.pinned-axiom.outputs.diagnostics-annotation-count }}
+          DIAG_OMITTED: ${{ steps.pinned-axiom.outputs.diagnostics-omitted-count }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
+          echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
           test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
@@ -129,6 +132,15 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # P6 optional diagnostics (v0.7.3+): the smoke fixture has no
+            # governed unit, so v0.7.3+ omits the block. When the referenced
+            # pinned action emits diagnostics summary fields, assert they agree
+            # with the (absent) block; an older pinned action omits them.
+            if jq -e '.diagnostics != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null 2>&1; then
+              jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+              test "$DIAG_ANNOTATIONS" = "0"
+              test "$DIAG_OMITTED" = "0"
+            fi
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi

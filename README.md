@@ -23,16 +23,17 @@ The repository contains:
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
   caller can pin this Action by its full commit SHA (`f3a5113…`, running
-  `v0.7.2` in `ci-result` mode).
+  `v0.7.3` in `ci-result` mode).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against
 official Axiom release artifacts. Repository files use deterministic LF line
 endings (`.gitattributes`). Official **v0.7.2** (`7b113013...`,
 2026-12-27) is the first release whose manifest carries
-`runtimeContractSha256`, so it runs in the Core CI contract mode below;
-`v0.7.1` and earlier stay on the legacy path. Callers should pin the Action by
-its full commit SHA, for example
+`runtimeContractSha256`; official **v0.7.3** (`9ca38028...`, 2026-12-27) adds
+the optional Core-resolved `diagnostics` surface rendered as non-authority
+GitHub annotations. `v0.7.1` and earlier stay on the legacy path. Callers
+should pin the Action by its full commit SHA, for example
 `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
 repository uses 64-hex commit IDs, which the Actions runner accepts as
 full-length commit SHAs).
@@ -51,6 +52,8 @@ full-length commit SHAs).
 | `verdict` | On releases carrying Core's CI contract: Core's canonical `runOutcome.verdict` (`PASS` / `FAIL` / `BLOCKED` / `INCONCLUSIVE`) from `ax report --ci-result`. On earlier releases: mechanical projection of `exit-code` (`PASS` / `VERIFICATION_FAILURE` / `INTERNAL_ERROR` / `INVALID_INPUT` / `NOT_CURRENT` / `UNKNOWN`), where exit `1` collapses `FAIL`/`BLOCKED`/`INCONCLUSIVE`. |
 | `report-path` | Path to the persisted proof-state copy in the diagnostic directory, if produced. |
 | `ci-result-path` | Path to the canonical `axiom.ci-result.v1` document inside the diagnostic directory when the release carries Core's CI contract; empty otherwise. |
+| `diagnostics-annotation-count` | Number of GitHub workflow annotations emitted from Core's optional `axiom.ci-diagnostics.v1` block (non-authority; at most 10 per severity type). `0` when the release or result carries no valid diagnostics block. |
+| `diagnostics-omitted-count` | Number of Core diagnostic items not emitted because the per-severity platform cap (10) was reached; `0` when nothing was omitted. |
 
 ## Core CI contract mode
 
@@ -74,9 +77,39 @@ If any step of that contract fails (preflight not READY, invalid or mismatched
 `verdict=UNKNOWN` or Core's own refusal projection; it never upgrades the
 outcome to success.
 
-Official `v0.7.2` carries this contract (manifest `runtimeContractSha256`
-`e9848f2f...733616f`); `v0.7.1` and earlier do not, so the Action keeps the
-static declared-pin path and mechanical exit projection documented above.
+### Core diagnostics → GitHub annotations (v0.7.3+)
+
+Releases from `v0.7.3` onward may attach the optional additive
+`diagnostics` block (`axiom.ci-diagnostics.v1`) to `axiom.ci-result.v1`. The
+Action validates the block (schema id, closed `code`/`severity` pairing,
+sorted unique units, `totalCount`/`truncated` consistency, ≤100 items, safe
+relative `location.file`, 1-based `line <= endLine`, 64-hex `blobSha256`) and
+renders each item as a GitHub workflow annotation:
+
+| Core `severity` | Annotation level |
+|---|---|
+| `error` (`unit.disproved`) | `::error` |
+| `warning` (`unit.unresolved`) | `::warning` |
+| `info` (`unit.verified`) | `::notice` |
+
+Each annotation carries `file`, `line`, `endLine` and `title` properties when
+the item has a Core-resolved `location`; `location: null` items are emitted as
+title-only annotations (never given a guessed file or line). Message text and
+property values are escaped with the Actions toolkit rules (`%` → `%25`,
+CR → `%0D`, LF → `%0A`; properties additionally `:` → `%3A`, `,` → `%2C`).
+The Actions runner accepts at most 10 annotations per type per step, so each
+severity is capped at 10 and the remainder is reported through
+`diagnostics-omitted-count`. Annotations are non-authority: per the runner
+implementation they add issues to the log without changing step or job
+outcome. The verdict remains `runOutcome.verdict`, and a malformed diagnostics
+block is ignored (never promoted, never changing the verdict). Diagnostics
+never prove correctness; they only point at where Core itself reported a unit
+outcome.
+
+Official `v0.7.2` carries the P1/P2/P3/P5 CI contract (manifest
+`runtimeContractSha256` `e9848f2f...733616f`) without `diagnostics`; `v0.7.3`
+adds the optional P6 diagnostics block. `v0.7.1` and earlier stay on the
+legacy path.
 
 In `ci-result` mode Core validates the subject checkout fail-closed: the
 worktree must be clean, the `origin` remote must match the declared
@@ -117,7 +150,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.2
+          axiom-release-tag: v0.7.3
           proposals-path: .github/axiom/proposals.json
           subject-path: .
           artifact-name: axiom-diagnostic
@@ -148,8 +181,12 @@ the Core runtime contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3,
 
 ## What this Action does not do
 
-- It does **not** implement Checks API annotations, a GitHub App, a SaaS service, a
-  dashboard, or a server.
+- It does **not** implement a GitHub App, a SaaS service, a dashboard, or a server. It
+  does emit GitHub workflow annotation commands (log issues, non-authority) from
+  Core's optional `axiom.ci-diagnostics.v1` block; it does not call the Checks API
+  and does not derive diagnostics or source locations itself.
+- It does **not** treat annotations or diagnostics as proof of correctness:
+  `runOutcome.verdict` is the sole machine verdict.
 - It does **not** re-implement or override Axiom's verdicts. `runOutcome.verdict` is
   authoritative; `gateVerdict` is a serialization projection.
 - It does **not** bind a PR head/merge SHA dynamically into a proposals document.
@@ -160,7 +197,8 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   `execution-bound` contract Core measures the checkout and records the
   declared claim separately, accepting an exact or ancestor declared commit.
 - It does **not** claim Evidence Bundle / portable certificate support; that surface is
-  not part of the official v0.7.2 distribution (Core prerequisite P4).
+  not part of the official v0.7.2/v0.7.3 distribution as a CI result binding
+  (Core prerequisite P4).
 
 ## Layout
 
@@ -172,7 +210,9 @@ scripts/run-axiom.sh
 scripts/validate.sh
 scripts/lib/exit_projection.sh
 scripts/lib/ci_contract.sh
+scripts/lib/ci_diagnostics.sh
 tests/test_exit_projection.sh
+tests/test_ci_diagnostics.sh
 tests/test_ci_contract.sh
 tests/fixtures/
 .github/workflows/ci.yml
