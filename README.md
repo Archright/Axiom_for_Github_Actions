@@ -22,11 +22,13 @@ The repository contains:
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
-  caller can pin this Action by its full commit SHA.
+  caller can pin this Action by its full commit SHA (`f3a5113…`, running
+  `v0.7.2` in `ci-result` mode).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against
-official Axiom release artifacts. Official **v0.7.2** (`7b113013...`,
+official Axiom release artifacts. Repository files use deterministic LF line
+endings (`.gitattributes`). Official **v0.7.2** (`7b113013...`,
 2026-12-27) is the first release whose manifest carries
 `runtimeContractSha256`, so it runs in the Core CI contract mode below;
 `v0.7.1` and earlier stay on the legacy path. Callers should pin the Action by
@@ -164,6 +166,7 @@ HEAD) is rejected fail-closed with an explicit adapter error.
 
 ```
 README.md
+.gitattributes
 action.yml
 scripts/run-axiom.sh
 scripts/validate.sh

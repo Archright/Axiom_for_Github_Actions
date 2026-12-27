@@ -31,6 +31,9 @@ jobs:
           git -C "$subject_dir" init -q --object-format=sha1
           git -C "$subject_dir" config user.name "axiom-pinned-consumer"
           git -C "$subject_dir" config user.email "axiom-pinned-consumer@users.noreply.github.com"
+          # Core's execution-bound contract measures the checkout's origin remote
+          # and requires it to match the declared subject.repository.
+          git -C "$subject_dir" remote add origin "https://github.com/${GITHUB_REPOSITORY}"
           printf 'proc smoke*(x: int): int = x\n' > "$subject_dir/smoke.nim"
           git -C "$subject_dir" add smoke.nim
           git -C "$subject_dir" commit -qm "sha1 fixture subject"
@@ -60,15 +63,27 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Install Axiom runtime dependency (libpcre3)
+      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
         run: |
           set -euo pipefail
+          # Core's documented runtime includes libpcre3 (runtime dlopen
+          # dependency). The Action does not provision a runtime; this job
+          # installs the missing packages on the hosted runner image.
           sudo apt-get update -qq
           sudo apt-get install -y -qq libpcre3
+          # v0.7.2's runtime contract (P3) makes z3 4.13.3 REQUIRED and
+          # `ax version --preflight --json` fails closed without it. Pin the
+          # official release binary by checksum (same asset/checksum Core CI uses).
+          curl -fsSL --retry 3 -o /tmp/z3.zip \
+            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
+          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
+          unzip -q -o /tmp/z3.zip -d /tmp/z3
+          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
+          z3 --version
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@63d21353029ee7b893f939a7447c9aa55349523d82a752eaab7f87352ceb3425
+        uses: Archright/Axiom_for_Github_Actions@f3a511309f52fc7d01ee313b389071c3b063baa2306244dcbd33958216ad6e08
         continue-on-error: true
         with:
           axiom-release-tag: v0.7.2
@@ -81,21 +96,40 @@ jobs:
           EXIT_CODE: ${{ steps.pinned-axiom.outputs.exit-code }}
           VERDICT: ${{ steps.pinned-axiom.outputs.verdict }}
           REPORT_PATH: ${{ steps.pinned-axiom.outputs.report-path }}
+          CI_RESULT_PATH: ${{ steps.pinned-axiom.outputs.ci-result-path }}
         run: |
           set -euo pipefail
-          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH"
+          echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           test -n "$EXIT_CODE"
           test -n "$VERDICT"
-          case "$VERDICT" in
-            PASS|VERIFICATION_FAILURE|INTERNAL_ERROR|INVALID_INPUT|NOT_CURRENT) ;;
-            *) echo "::error::unexpected verdict projection: $VERDICT"; exit 1 ;;
-          esac
+          test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
+          test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
+          CONTRACT_MODE="$(jq -r '.result.contractMode' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json")"
+          echo "contract-mode=$CONTRACT_MODE"
           case "$EXIT_CODE" in
             0|1)
               test -n "$REPORT_PATH" || { echo "::error::state path missing for exit $EXIT_CODE"; exit 1; }
               test -f "$REPORT_PATH" || { echo "::error::state file missing: $REPORT_PATH"; exit 1; }
               ;;
           esac
-          test -f "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"
-          test -f "$RUNNER_TEMP/axiom-diagnostic/attestation-verified.json"
+          if [ "$CONTRACT_MODE" = "legacy" ]; then
+            case "$VERDICT" in
+              PASS|VERIFICATION_FAILURE|INTERNAL_ERROR|INVALID_INPUT|NOT_CURRENT) ;;
+              *) echo "::error::unexpected verdict projection: $VERDICT"; exit 1 ;;
+            esac
+            test -z "$CI_RESULT_PATH"
+          elif [ "$CONTRACT_MODE" = "ci-result" ]; then
+            case "$VERDICT" in
+              PASS|FAIL|BLOCKED|INCONCLUSIVE) ;;
+              *) echo "::error::unexpected canonical verdict: $VERDICT"; exit 1 ;;
+            esac
+            test -n "$CI_RESULT_PATH"
+            test -f "$CI_RESULT_PATH"
+            jq -e '.schemaVersion == "axiom.ci-result.v1"' "$CI_RESULT_PATH" >/dev/null
+            jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
+            jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
+            jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+          else
+            echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
+          fi
           cat "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json"

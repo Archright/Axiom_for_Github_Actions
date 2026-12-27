@@ -136,7 +136,7 @@ adapter uses `--signer-workflow` (and `--source-ref`). `--signer-repo` and
 `--signer-workflow` are mutually exclusive in the gh CLI.
 
 For true air-gapped verification, `--custom-trusted-root` is additionally
-required. The skeleton performs online lookup/verification through `gh`.
+required. The Action performs online lookup/verification through `gh`.
 
 ### 4.3 Runtime
 
