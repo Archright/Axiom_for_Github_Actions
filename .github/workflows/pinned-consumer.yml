@@ -71,7 +71,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@63d21353029ee7b893f939a7447c9aa55349523d82a752eaab7f87352ceb3425
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.1
+          axiom-release-tag: v0.7.2
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned

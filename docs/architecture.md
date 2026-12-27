@@ -80,23 +80,33 @@ Out of scope by design (adopted decisions):
 
 ## 4. Trust and supply-chain model
 
-### 4.1 Release identity (verified on official v0.7.1)
+### 4.1 Release identity (verified on official v0.7.2)
 
-- Release tag and name: `v0.7.1`.
+- Release tag and name: `v0.7.2` (immutable, published 2026-12-27),
+  source commit `7b1130137af3188f679fc6b66fbf38f1a317aac9`.
 - Assets (4):
-  - `axiom-bundle-v0.7.1-linux-x86_64.tar.gz`
-  - `manifest.json` (`schemaVersion: axiom.release-bundle.manifest.v1`)
+  - `axiom-bundle-v0.7.2-linux-x86_64.tar.gz`
+    (sha256 `c9bbda5f4846a261ddbd290df5ef0af02c8d8c83e9e33f4aa11e2d60e3697c09`)
+  - `manifest.json` (`schemaVersion: axiom.release-bundle.manifest.v1`,
+    sha256 `a467e1215941d9dcf98ecf4882ffaaa083551192f18a81747c664ee648b68599`)
   - `SHA256SUMS` (covers tarball + manifest)
   - `attestation-bundle.jsonl`
-- Tarball top-level directory: `axiom-v0.7.1-linux-x86_64/`.
-- `manifest.version` is `0.7.1` (no `v`), `manifest.tag` is `v0.7.1`.
+- Tarball top-level directory: `axiom-v0.7.2-linux-x86_64/`.
+- `manifest.version` is `0.7.2` (no `v`), `manifest.tag` is `v0.7.2`,
+  `manifest.binarySha256` is
+  `9db3bf48659ed1e65df3b0b403544d2a85a1cb46eda3ea8a24814d9d6b3e87b9`, and
+  `manifest.runtimeContractSha256` is
+  `e9848f2f67836b6058375432312d72e4def276faa0143b601e988c515733616f`
+  (matching the bundled `config/runtime/axiom.runtime-contract.json`).
 - The release workflow imports `release-ship.yml`; the artifact attestation is
-  produced by `actions/attest-build-provenance` with
+  produced by `actions.attest-build-provenance` with
   `subject-path: .../axiom-bundle-*.tar.gz`.
+- `v0.7.1` (source `ef41100e...`) remains the previous release and has no
+  `runtimeContractSha256`.
 
 ### 4.2 What the attestation actually covers
 
-Verified against the v0.7.1 assets:
+Verified against the v0.7.1 and v0.7.2 assets:
 
 | Artifact | Attested? | Covered by `SHA256SUMS`? |
 |---|---|---|
@@ -140,9 +150,12 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
 - Official `v0.7.1` has no preflight command and no contract manifest in its
   bundle; the adapter runs `ax version` after extraction for diagnostics only and
   does not provision a toolchain.
-- On releases whose manifest carries `runtimeContractSha256`, the adapter
-  verifies the bundled contract file against that digest, requires preflight
-  `READY` for `linux-x86_64` before `ax prove`, and fails closed otherwise
+- Official `v0.7.2` is the first release carrying the contract manifest and
+  preflight (`READY` on `linux-x86_64` with `z3` 4.13.3, `git`, `libpcre3`;
+  `nim`/`lean` CONDITIONAL and not selected without lanes). On releases whose
+  manifest carries `runtimeContractSha256`, the adapter verifies the bundled
+  contract file against that digest, requires preflight `READY` for
+  `linux-x86_64` before `ax prove`, and fails closed otherwise
   (`verdict=UNKNOWN`, no verification verdict). The adapter does not duplicate
   the component table; preflight is authoritative.
 
@@ -245,22 +258,24 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    executable skeleton. **Done** (PR #1, commit `63d2135`).
 2. **Core prerequisites**: official execution-bound subject binding (P1),
    canonical external-subject CI result (P2), runtime contract/preflight (P3),
-   public schema (P5). **Implemented on Core `main`** at `26f8c554...` and
-   **consumed by this adapter** in `ci-result` mode (manifest
-   `runtimeContractSha256` gate); verified locally against a Core `main` bundle.
-   **Remaining blocker (Core-owned):** no official release carries these fields
-   yet; until Core bumps the version and ships a release, CI pins v0.7.1 and
-   exercises `legacy`. P4/P6 remain open in Core.
+   public schema (P5). **Released in official `v0.7.2`** and **consumed by this
+   adapter** in `ci-result` mode (manifest `runtimeContractSha256` gate). CI
+   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.2` and exercises the
+   canonical `axiom.ci-result.v1` path end to end. P4/P6 remain open in Core.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
    **Done for a real public SHA-1 subject**: CI `real-subject` job verifies
-   `iftech/nim-libp2p@d9e8769c…` against the bundle-pinned
-   `SPEC-LIBP2P-BV-SLICE` overlay (`libp2p/utils/bytesview.nim` blob
-   `e5c73a4f…`), producing exit 1 / `INCONCLUSIVE` with a CAPABLE proposition
-   and `SPEC-LIBP2P-BV-SLICE` unit block. On `ci-result` releases the same job
-   asserts the canonical `axiom.ci-result.v1` result and
-   `runOutcome.verdict=INCONCLUSIVE`.
+   `iftech/nim-libp2p@583f2c2e…` against the bundle-pinned
+   `SPEC-LIBP2P-TICKET-WAIT` overlay (`libp2p/protocols/kademlia/protobuf.nim`
+   blob `7c1b8843…`), producing exit 1, `runOutcome.verdict=FAIL`
+   (`gateVerdict=FAIL`), a CAPABLE proposition and a `SPEC-LIBP2P-TICKET-WAIT`
+   unit — the actual 32-bit wait truncation defect reproduced on a public
+   subject. (Under v0.7.1 the job used `iftech/nim-libp2p@d9e8769c…` +
+   `SPEC-LIBP2P-BV-SLICE` → `INCONCLUSIVE`; v0.7.2 added the presence-optional
+   ticket-wait overlay, whose blob pin fails closed on the `d9e8769c` tree
+   because its `protobuf.nim` differs, so `d9e8769c` is no longer a valid
+   `v0.7.2` real-subject fixture — see `docs/integration-contract.md` §1.6.)
 4. **Supply-chain and compatibility verification**: immutable release and
    attestation-policy checks, pinned caller reference, platform extension (e.g.
    linux-arm64, macOS) behind explicit interface review. Attestation policy and
