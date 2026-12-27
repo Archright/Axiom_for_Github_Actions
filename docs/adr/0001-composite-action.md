@@ -114,9 +114,9 @@ Negative / constraints:
 - The `gh` CLI and `jq` must exist on the runner (standard on GitHub-hosted
   ubuntu runners).
 - P1/P2/P3/P5 are released in official v0.7.2, P6 (optional Core-resolved
-  diagnostics) in official v0.7.3, and both are consumed by the adapter in
-  `ci-result` mode. Evidence Bundle v2 / replay distribution (P4) remains a
-  Core-side gap.
+  diagnostics) in official v0.7.3, and P4 A2 (evidence-capsule CLI surfaces)
+  in official v0.8.0; all are consumed by the adapter in `ci-result` mode as
+  non-authority additions. Evidence Bundle v2 remains a Core-side gap.
 
 ## Amendment (2026-12-27): P6 diagnostics consumption (v0.7.3)
 
@@ -140,6 +140,43 @@ output surface:
   verdict remains `runOutcome.verdict`, and a malformed block is ignored.
 - No new trust root, no Core re-derivation, no Checks API, no diagnostics from
   declared `source_location`/spec `sourceLines`.
+
+## Amendment (2026-12-28): P4 A2 evidence-capsule consumption (v0.8.0)
+
+Core v0.8.0 (`01d1055f...`, ADR-0125 D1–D9, contract §3.4/§4.4) adds the
+evidence-capsule CLI surfaces as separate commands: `ax cert capsule-export
+--state-file <state> --out <dir> [--proposals <path>] --json`
+(`axiom.cert-capsule-export.v1`, exit 0/1/2) and `ax cert capsule-verify
+--capsule <dir> --json` (`axiom.cert-capsule-verify.v1`, exit 0/1/2), and
+removes `ax prove --capsule-out`. The Action keeps its Composite Action
+mechanism and consumes the surfaces as a non-authority follow-up:
+
+- `scripts/lib/ci_capsule.sh` gates on the verified manifest version
+  (`X.Y.Z >= 0.8.0`) and the in-contract prove outcome (exit 0/1 with a
+  persisted state), validates both Core documents fail-closed (closed schema,
+  D7 fields, PASS/FAIL couplings, no claim-status promotion), and runs export
+  followed by verify only on export PASS. The export is a follow-up command
+  whose re-executed replay never touches the prove exit or `runOutcome`.
+- Five outputs (`capsule-status`, `capsule-path`, `capsule-verdict`,
+  `capsule-claim-status`, `capsule-provenance-status`) and the
+  `capsule-summary.json` / `diagnostic.json.capsule` summary expose Core's
+  validated fields verbatim; `capsule-status` is `produced` only when both
+  commands PASS (`not-produced` otherwise, `not-attempted` when not eligible,
+  `unsupported` before v0.8.0).
+- Non-authority: capsule results never change `verdict`, `exit-code`, or the
+  step/job outcome; capsule-verify `verdict` is capsule-directory verification,
+  not a subject verdict; offline `claimStatus`/`provenanceAnchorStatus` stay
+  `UNKNOWN` and are never promoted.
+- Real v0.8.0 verification: the official bundle carries no
+  `config/policy/merge_admission.json` (required by `capsule-export` for
+  `policyScope`), so on the official bundle export fails closed
+  (`policy file unreadable`) and `capsule-status=not-produced`; against a root
+  that resolves the policy bytes with the recorded replay dependencies, the
+  same binary exports and verifies a `replay_observation` capsule
+  (`verdict=PASS`, `capsuleIntegrity=PASS`, `assessmentCompleteness=COMPLETE`,
+  `claimStatus=UNKNOWN`, `provenanceAnchorStatus=UNKNOWN`).
+- CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.8.0` and asserts
+  the honest `not-produced` capsule outcome with verdict/exit unchanged.
 
 ## Follow-up
 

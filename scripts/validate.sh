@@ -13,19 +13,24 @@ bash -n scripts/run-axiom.sh
 bash -n scripts/lib/exit_projection.sh
 bash -n scripts/lib/ci_contract.sh
 bash -n scripts/lib/ci_diagnostics.sh
+bash -n scripts/lib/ci_capsule.sh
 bash -n tests/test_exit_projection.sh
 bash -n tests/test_ci_diagnostics.sh
 bash -n tests/test_ci_contract.sh
+bash -n tests/test_ci_capsule.sh
 bash -n scripts/validate.sh
 bash tests/test_exit_projection.sh
 bash tests/test_ci_diagnostics.sh
 bash tests/test_ci_contract.sh
+bash tests/test_ci_capsule.sh
 
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -x -S warning \
     scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
-    scripts/lib/ci_diagnostics.sh tests/test_exit_projection.sh \
-    tests/test_ci_diagnostics.sh tests/test_ci_contract.sh scripts/validate.sh
+    scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
+    tests/test_exit_projection.sh \
+    tests/test_ci_diagnostics.sh tests/test_ci_contract.sh \
+    tests/test_ci_capsule.sh scripts/validate.sh
   echo "shellcheck: ok"
 else
   echo "shellcheck: not installed (skipped)" >&2

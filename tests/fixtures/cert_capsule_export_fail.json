@@ -1,0 +1,6 @@
+{
+  "schema": "axiom.cert-capsule-export.v1",
+  "verdict": "FAIL",
+  "detail": "no replay-confirmed disproof claim in the run state (capsule-export requires one)",
+  "out": "/tmp/axiom-capsule"
+}

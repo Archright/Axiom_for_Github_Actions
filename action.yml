@@ -78,6 +78,43 @@ outputs:
       because the platform per-severity cap (10) was reached. Empty when the
       adapter failed before the run completed; 0 otherwise.
     value: ${{ steps.verify.outputs.diagnostics-omitted-count }}
+  capsule-status:
+    description: >-
+      Evidence-capsule follow-up outcome (non-authority; never changes
+      verdict or exit-code). On releases exposing the capsule CLI surfaces
+      (manifest version >= 0.8.0): `produced` when `ax cert capsule-export`
+      and `ax cert capsule-verify` both PASS, `not-produced` when export is
+      refused or verification fails, `not-attempted` when prove did not
+      complete in-contract (exit 0/1 with a persisted state) or the run
+      accounting is broken; `unsupported` on earlier releases. Empty when the
+      adapter failed before the run completed.
+    value: ${{ steps.verify.outputs.capsule-status }}
+  capsule-path:
+    description: >-
+      Path to the diagnostic artifact's capsule directory (relative to the
+      diagnostic artifact root) when capsule-status is `produced`; empty
+      otherwise. Diagnostic evidence only, not a subject verdict.
+    value: ${{ steps.verify.outputs.capsule-path }}
+  capsule-verdict:
+    description: >-
+      Core's `verdict` from the validated `axiom.cert-capsule-verify.v1`
+      document (PASS/FAIL) when capsule-status is `produced`; empty otherwise.
+      It is capsule-directory verification and consumer recomputation, never
+      a subject verdict and never the Action's `verdict`.
+    value: ${{ steps.verify.outputs.capsule-verdict }}
+  capsule-claim-status:
+    description: >-
+      Core's projected `claimStatus` (PASS/FAIL/UNKNOWN) from the validated
+      `axiom.cert-capsule-verify.v1` document when capsule-status is
+      `produced`; empty otherwise. Non-authority; never promoted.
+    value: ${{ steps.verify.outputs.capsule-claim-status }}
+  capsule-provenance-status:
+    description: >-
+      Core's `provenanceAnchorStatus` (PASS/FAIL/UNKNOWN) from the validated
+      `axiom.cert-capsule-verify.v1` document when capsule-status is
+      `produced`; empty otherwise. UNKNOWN (`anchor-missing`) on the offline
+      path; never promoted.
+    value: ${{ steps.verify.outputs.capsule-provenance-status }}
 
 runs:
   using: composite

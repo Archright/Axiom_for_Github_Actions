@@ -38,7 +38,9 @@ contract and project its results onto external platforms.
 │      verify runtime contract; preflight READY;       │  │
 │      `ax prove --subject-binding execution-bound`;   │  │
 │      `ax report --ci-result`; validate document;     │◄─┘
-│      consume runOutcome.verdict verbatim             │
+│      consume runOutcome.verdict verbatim;            │  │
+│      optional v0.8.0+ capsule-export/-verify (non-   │  │
+│      authority)                                      │◄─┘
 │  - persist diagnostic bundle                         │
 └──────────────┬───────────────────────────────────────┘
                │
@@ -80,30 +82,36 @@ Out of scope by design (adopted decisions):
 
 ## 4. Trust and supply-chain model
 
-### 4.1 Release identity (verified on official v0.7.3)
+### 4.1 Release identity (verified on official v0.8.0)
 
-- Release tag and name: `v0.7.3` (immutable, published 2026-12-27),
-  source commit `9ca38028b784b55a7ebe1494ae240c77afe71135`.
+- Release tag and name: `v0.8.0` (immutable, published 2026-12-28),
+  source commit `01d1055f90c13b4db51c62e2b34dd7722fcca4bb`.
 - Assets (4):
-  - `axiom-bundle-v0.7.3-linux-x86_64.tar.gz`
-    (sha256 `2a4d441e563761a1204cf1fa07670ba317c48be3b69811ae359e7600f4b88c4a`)
+  - `axiom-bundle-v0.8.0-linux-x86_64.tar.gz`
+    (sha256 `0e22971ea21c2830f70f193bc15fce103e0b907222ee0dd4497832845639fc2a`)
   - `manifest.json` (`schemaVersion: axiom.release-bundle.manifest.v1`,
-    sha256 `50c24c526913dc403cd28e610253bc5e76ba21a100ea6c89b2989347e9020e06`)
+    sha256 `db74fda7c16952fd46694c4c25b3270bdb80d07b7a29f0f3be345dabf3fe671f`)
   - `SHA256SUMS` (covers tarball + manifest)
   - `attestation-bundle.jsonl`
-- Tarball top-level directory: `axiom-v0.7.3-linux-x86_64/`.
-- `manifest.version` is `0.7.3` (no `v`), `manifest.tag` is `v0.7.3`,
+- Tarball top-level directory: `axiom-v0.8.0-linux-x86_64/`.
+- `manifest.version` is `0.8.0` (no `v`), `manifest.tag` is `v0.8.0`,
   `manifest.binarySha256` is
-  `d750f2e3287657f7dcb145ee6eb110b28ab0a474aafe78567c0f18c307c65e96`, and
+  `bddb819409377228ef2d45b5e43fa0ede5221a7bccd50d7681e7329b186bcbd5`, and
   `manifest.runtimeContractSha256` is
-  `efe6e6c7178f3fd3652be53b4cacd1112842ffdf190d164a8e699e35e5b59434`
+  `eec3bae4976a436e9faf1945e2c93d460fb93467f4d52d5a33e9e4af02493b58`
   (matching the bundled `config/runtime/axiom.runtime-contract.json`).
-- The release workflow imports `release-ship.yml`; the artifact attestation is
-  produced by `actions.attest-build-provenance` with
-  `subject-path: .../axiom-bundle-*.tar.gz`.
-- Previous releases: `v0.7.2` (source `7b113013...`, bundle sha256
-  `c9bbda5f...`, binary `9db3bf48...`, runtime contract `e9848f2f...`) and
-  `v0.7.1` (source `ef41100e...`, no `runtimeContractSha256`).
+- `v0.8.0` adds the separate evidence-capsule CLI surfaces
+  (`ax cert capsule-export`, `ax cert capsule-verify --json`,
+  `axiom.cert-capsule-verify.v1`); `ax prove --capsule-out` is removed. The
+  official bundle does not carry `config/policy/merge_admission.json`, so
+  `capsule-export` fails closed on the official bundle (it requires the policy
+  bytes for `policyScope`); the adapter records that honestly as
+  `capsule-status=not-produced`.
+- Previous releases: `v0.7.3` (source `9ca38028...`, bundle sha256
+  `2a4d441e...`, binary `d750f2e3...`, runtime contract `efe6e6c7...`),
+  `v0.7.2` (source `7b113013...`, bundle sha256 `c9bbda5f...`, binary
+  `9db3bf48...`, runtime contract `e9848f2f...`) and `v0.7.1`
+  (source `ef41100e...`, no `runtimeContractSha256`).
 
 ### 4.2 What the attestation actually covers
 
@@ -190,10 +198,12 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: five inputs, six outputs
+- **`action.yml`** — Composite Action metadata: five inputs, eleven outputs
   (`exit-code`, `verdict`, `report-path`, `ci-result-path`,
-  `diagnostics-annotation-count`, `diagnostics-omitted-count`), one bash step
-  plus the pinned upload step.
+  `diagnostics-annotation-count`, `diagnostics-omitted-count`,
+  `capsule-status`, `capsule-path`, `capsule-verdict`,
+  `capsule-claim-status`, `capsule-provenance-status`), one bash step plus the
+  pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
   `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
@@ -208,12 +218,18 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   (`gha_escape_data`/`gha_escape_property`), path safety, per-severity cap of
   10, emission summary. Diagnostics never change the verdict or exit code, and
   a malformed block is ignored.
+- **`scripts/lib/ci_capsule.sh`** — v0.8.0 evidence-capsule follow-up:
+  `capsule_version_supported` (manifest version `X.Y.Z` >= `0.8.0`),
+  fail-closed validation of `axiom.cert-capsule-export.v1` and
+  `axiom.cert-capsule-verify.v1` (closed schema, D7 fields, no claim-status
+  promotion), and `capsule_consume` running `ax cert capsule-export` then
+  `ax cert capsule-verify --capsule ... --json` as a non-authority follow-up.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   preflight/run → consume CI result or project exit → render optional
-  diagnostics → persist.
+  diagnostics → optional capsule follow-up → persist.
 - **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
-  **`tests/test_ci_contract.sh`** — unit tests using synthetic contract
-  fixtures (`tests/fixtures/`).
+  **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`** — unit tests
+  using synthetic contract fixtures (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.
@@ -271,11 +287,15 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    canonical external-subject CI result (P2), runtime contract/preflight (P3),
    public schema (P5). **Released in official `v0.7.2`** and **consumed by this
    adapter** in `ci-result` mode (manifest `runtimeContractSha256` gate). CI
-   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.3` and exercises the
+   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.8.0` and exercises the
    canonical `axiom.ci-result.v1` path end to end. `v0.7.3` adds the optional
    P6 diagnostics surface (Core-resolved unit locations rendered as
    non-authority GitHub workflow annotations; see
-   `docs/integration-contract.md` §1.6.1). P4 remains open in Core.
+   `docs/integration-contract.md` §1.6.1). `v0.8.0` adds the evidence-capsule
+   CLI surfaces consumed as a non-authority follow-up
+   (`docs/integration-contract.md` §1.6.2); the official v0.8.0 bundle does not
+   carry the policy bytes `capsule-export` requires, so export fails closed
+   there. Evidence Bundle v2 remains open.
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
@@ -299,3 +319,8 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    only after Core publishes and distributes the relevant interfaces (P4).
    P6 (Core-resolved diagnostics rendered as non-authority GitHub workflow
    annotations) is released in official `v0.7.3` and consumed by this adapter.
+   P4 A2 (v0.8.0 `ax cert capsule-export` / `ax cert capsule-verify --json`,
+   `axiom.cert-capsule-verify.v1`) is consumed as a non-authority follow-up;
+   the official v0.8.0 bundle does not carry the policy bytes `capsule-export`
+   requires, so export fails closed on the official bundle and the adapter
+   records `capsule-status=not-produced` honestly.

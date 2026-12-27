@@ -1,0 +1,50 @@
+{
+  "schema": "axiom.cert-capsule-verify.v1",
+  "verdict": "PASS",
+  "detail": "",
+  "capsuleIntegrity": "PASS",
+  "claimAssessments": [
+    {
+      "kind": "replay_observation",
+      "proposition": {
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "modelBinding": {
+        "modelBindingDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "axes": {
+        "reproducibility": {"status": "PASS", "evidence": ["fresh-runs-equal"]},
+        "provenanceAuthenticity": {"status": "UNKNOWN", "evidence": ["anchor-missing"]}
+      },
+      "status": "UNKNOWN"
+    }
+  ],
+  "assessments": [
+    {
+      "schemaVersion": "axiom.assessment.v1",
+      "claim": {
+        "specIdentity": "3333333333333333333333333333333333333333333333333333333333333333",
+        "propositionDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "subjectBindingDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      "supportingObservations": {
+        "proofValidity": [],
+        "reproducibility": [
+          "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+          "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+        ],
+        "provenanceAuthenticity": []
+      },
+      "axes": {
+        "proofValidity": {"status": "UNKNOWN", "evidence": ["not-lean-kernel"]},
+        "reproducibility": {"status": "PASS", "evidence": ["fresh-runs-equal"]},
+        "provenanceAuthenticity": {"status": "UNKNOWN", "evidence": ["anchor-missing"]}
+      },
+      "status": "UNKNOWN"
+    }
+  ],
+  "claims": [],
+  "claimStatus": "UNKNOWN",
+  "assessmentCompleteness": "COMPLETE",
+  "provenanceAnchorStatus": "UNKNOWN"
+}
