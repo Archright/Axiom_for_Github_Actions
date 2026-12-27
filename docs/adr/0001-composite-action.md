@@ -59,7 +59,8 @@ Axiom verdicts.
 
 ## Amendment (2026-12-27): Core CI contract consumption
 
-Core `main` (`26f8c554...`) shipped P1/P2/P3/P5: execution-bound subject binding
+Core shipped P1/P2/P3/P5 (merged on Core `main` at `26f8c554...`; first official
+release v0.7.2, `7b113013...`): execution-bound subject binding
 (`ax prove --subject-binding execution-bound`), the canonical CI result
 (`ax report --ci-result`, `axiom.ci-result.v1`, public schema), and the runtime
 contract/preflight (`ax version --preflight --json`,
@@ -67,8 +68,8 @@ contract/preflight (`ax version --preflight --json`,
 its mechanism: the verified manifest selects the contract mode.
 
 - **Mode selection** is data-driven from the attested release manifest:
-  `runtimeContractSha256` present → `ci-result` mode; absent → `legacy` mode
-  (existing behavior on v0.7.1). The flag is never passed to a release whose
+  `runtimeContractSha256` present (v0.7.2+) → `ci-result` mode; absent → `legacy` mode
+  (v0.7.1). The flag is never passed to a release whose
   manifest does not declare the contract (v0.7.1 silently ignores
   `--preflight`, so the manifest field is the reliable gate).
 - **`ci-result` mode** verifies the bundled runtime contract digest, requires
@@ -83,9 +84,17 @@ its mechanism: the verified manifest selects the contract mode.
 - No new trust root is introduced: the runtime contract is bound by
   `manifest.runtimeContractSha256`, which is bound to the attested tarball by
   the existing verification chain.
-- Official releases do not yet carry the contract; the mode was verified
-  against a locally built Core `main` bundle and is unit-tested with synthetic
-  fixtures. CI continues to pin v0.7.1 until Core ships a release.
+- **Official v0.7.2** (`7b113013...`, 2026-12-27) is the first release carrying
+  the contract (`manifest.runtimeContractSha256 = e9848f2f...733616f`); the
+  mode was verified against the real v0.7.2 assets with the real binaries
+  (`INCONCLUSIVE` on the SHA-1 smoke fixture, `FAIL` on the public
+  `iftech/nim-libp2p@583f2c2e...` ticket-wait subject) and is unit-tested with
+  synthetic fixtures. CI (`smoke`, `real-subject`, `pinned-consumer`) pins
+  v0.7.2 and exercises `ci-result` end to end.
+- Core's v0.7.2 presence-optional ticket-wait overlay fails closed on trees
+  containing a same-path module with different bytes; the `real-subject` job
+  therefore moved from `d9e8769c + SPEC-LIBP2P-BV-SLICE` (valid on v0.7.1) to
+  the overlay's own pinned public commit `583f2c2e + SPEC-LIBP2P-TICKET-WAIT`.
 
 ## Consequences
 
@@ -104,9 +113,9 @@ Negative / constraints:
   explicitly.
 - The `gh` CLI and `jq` must exist on the runner (standard on GitHub-hosted
   ubuntu runners).
-- P1/P2/P3/P5 on Core `main` are implemented in the adapter but await an
-  official Core release (version bump + `release-ship`). Evidence Bundle v2 /
-  replay distribution (P4) and source annotations (P6) remain Core-side gaps.
+- P1/P2/P3/P5 are released in official v0.7.2 and consumed by the adapter in
+  `ci-result` mode. Evidence Bundle v2 / replay distribution (P4) and source
+  annotations (P6) remain Core-side gaps.
 
 ## Follow-up
 

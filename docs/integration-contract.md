@@ -1,22 +1,34 @@
 # Integration Contract
 
 Status: **Current adapter contract**, derived from observed Axiom Core behavior at
-release **v0.7.1** (tag `v0.7.1`, source commit
-`ef41100ef0ef31214acb880855e24fa78d1d06ef`, 2026-12-09) and from the Core `main`
-contract documents and a locally built Core `main` bundle at
-`26f8c554be8881bb69caa5d53e85793e8e15711f` (2026-12-26):
-`docs/spec/ci_result_contract.md`, `docs/spec/runtime_contract.md`, and
-`docs/spec/schemas/axiom.ci-result.v1.schema.json`. Items marked `UNKNOWN` are not
-contracted and must not be relied on.
+release **v0.7.2** (tag `v0.7.2`, source commit
+`7b1130137af3188f679fc6b66fbf38f1a317aac9`, 2026-12-27, immutable) and previous
+release **v0.7.1** (`ef41100e...`, 2026-12-09), plus the Core contract documents
+(`docs/spec/ci_result_contract.md`, `docs/spec/runtime_contract.md`,
+`docs/spec/schemas/axiom.ci-result.v1.schema.json` — unchanged between
+`26f8c554...` and `7b113013...`). Items marked `UNKNOWN` are not contracted and
+must not be relied on.
 
 The adapter selects its contract mode from the verified manifest alone:
 
 - **`legacy`** (manifest has no `runtimeContractSha256`; e.g. official `v0.7.1`):
   the static declared-pin path and mechanical exit projection below.
-- **`ci-result`** (manifest carries `runtimeContractSha256`): Core's P1/P2/P3/P5
-  contract surface as described in §1.6. No official release carrying these fields
-  exists yet; the mode has been exercised against a locally built Core `main`
-  bundle only. CI jobs pinned to `v0.7.1` therefore still exercise `legacy`.
+- **`ci-result`** (manifest carries `runtimeContractSha256`; official `v0.7.2`
+  and later): Core's P1/P2/P3/P5 contract surface as described in §1.6. CI jobs
+  pinned to `v0.7.2` exercise this mode end to end.
+
+Release-bundle facts verified for v0.7.2 (from the GitHub release assets):
+
+| Field | Value |
+|---|---|
+| `manifest.version` / `tag` | `0.7.2` / `v0.7.2` |
+| `sourceCommit` / `buildSha` | `7b1130137af3188f679fc6b66fbf38f1a317aac9` |
+| `bundleSha256` | `c9bbda5f4846a261ddbd290df5ef0af02c8d8c83e9e33f4aa11e2d60e3697c09` |
+| `binarySha256` | `9db3bf48659ed1e65df3b0b403544d2a85a1cb46eda3ea8a24814d9d6b3e87b9` |
+| `runtimeContractSha256` | `e9848f2f67836b6058375432312d72e4def276faa0143b601e988c515733616f` |
+| bundled `config/runtime/axiom.runtime-contract.json` `axiomVersion` | `0.7.2` (sha256 matches `runtimeContractSha256`) |
+| `ax version --preflight --json` on linux-x86_64 | `READY`, `ok=true`, `blockers=[]`, `lanes=[]` |
+| new bundle spec | `config/spec/nim_libp2p_ticket_wait_truncation.json` (not in v0.7.1) |
 
 ## 1. What is contracted today
 
@@ -33,10 +45,11 @@ The adapter selects its contract mode from the verified manifest alone:
 
 ### 1.2 Execution contract
 
-- Entry command (v0.7.1 surface):
+- Entry command, `legacy` mode (v0.7.1 and earlier):
   `ax prove --proposals <file> --project <workspace>` with
   `AXIOM_STATE_DIR=<state>`, `AXIOM_SUBJECT_REPOSITORY=<owner/repo>`,
-  `AXIOM_SUBJECT_COMMIT=<40-hex>`.
+  `AXIOM_SUBJECT_COMMIT=<40-hex>`. On v0.7.2 releases the adapter does not use
+  this path (§1.6); the flags and static defaults are unchanged in Core.
 - `--project` requires `AXIOM_STATE_DIR` (fail-closed otherwise).
 - State is persisted at `$AXIOM_STATE_DIR/logs/ax_proof_state.json`.
 - `ax prove` has **no `--json` flag** (unknown option, exit 3). Logs go to
@@ -181,6 +194,25 @@ not invoked and the mechanical exit projection applies (`INTERNAL_ERROR`,
 ignored by the jq validation; required fields and closed vocabularies are
 checked.
 
+**Core overlay blob pins (v0.7.2 behavior, confirmed by Core).** Before
+dispatch, Core verifies the blob pin of every presence-optional overlay whose
+governed module exists in the subject tree (`verifySubjectBlobPin` via
+`prepRegistryFlippedLanes`), independently of the requested `specId`/`target`:
+module absent → inert; module present with different bytes → `blob mismatch …
+fail-closed`, exit 3 for the whole run. v0.7.2 added the ticket-wait overlay
+(`nim_libp2p_ticket_wait_truncation.json`, pinned to
+`Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227`,
+`libp2p/protocols/kademlia/protobuf.nim` blob `7c1b8843…`). A full checkout of
+`iftech/nim-libp2p@d9e8769c…` contains that path with different bytes
+(`5502a635…`), so it is refused in v0.7.2 (both `execution-bound` and
+`static`); the adapter reports `INVALID_INPUT` with no canonical CI result.
+The adapter's `real-subject` CI job therefore uses the overlay's own pinned
+public commit `iftech/nim-libp2p@583f2c2e…` with `SPEC-LIBP2P-TICKET-WAIT`
+(exit 1, `runOutcome.verdict=FAIL`, `gateVerdict=FAIL`, CAPABLE,
+`attempted=true`, unit `SPEC-LIBP2P-TICKET-WAIT` — the truncation defect
+reproduced). A minimal SHA-1 fixture that does not contain `protobuf.nim`
+stays inert for ticket-wait and passes.
+
 ## 2. Explicit non-contracts
 
 - The Action does not expose unsupported interfaces (no `subject-commit`
@@ -194,18 +226,17 @@ checked.
   - With `AXIOM_ROOT` set to the extracted bundle, it does run, but
     `metrics.vkd` reflects the bundle/repo scope and journal (v0.7.1 bundle
     scope has 18 symbols), **not** the external subject's results.
-  - On Core `main`, report can additionally demote a previously `PASS` outcome
-    to `INCONCLUSIVE` when `repoRoot` subject binding does not match the proof
-    run subject. That behavior is not present in v0.7.1.
-  - Therefore a canonical external-subject report/verdict interface is a Core
-    prerequisite (§5).
+  - Report can additionally demote a previously `PASS` outcome to
+    `INCONCLUSIVE` when `repoRoot` subject binding does not match the proof
+    run subject (Core main/v0.7.2). The adapter consumes `ax report --ci-result`
+    instead (§1.6), never `ax report --json`.
 - No GitHub Check annotations / file:line annotations: the canonical report
   and `display.units[]`/`display.propositions[]` carry no stable file/line
   fields. Overlay specs and proposition `source_location` are not a stable
   annotation contract.
 - No Evidence Bundle v2 / `evidence-verify` / portable certificate: the
   `evidence-verify` binary is a Makefile target and not present in the v0.7.1
-  release assets (despite a Core doc statement that it is distributed).
+  or v0.7.2 release assets.
 - No VKD claim about the subject.
 
 ## 3. Trust boundaries
@@ -253,22 +284,21 @@ checked.
 
 | # | Prerequisite | Current evidence |
 |---|---|---|
-| P1 | Official execution-bound subject binding | **Implemented on Core `main`** `26f8c554...` (`ax prove --subject-binding execution-bound`, measured checkout identity, exact/ancestor claim relation, fail-closed `SUBJECT_MISMATCH`/`SUBJECT_BINDING_*`); consumed by this adapter in `ci-result` mode. **Not yet in an official release**: v0.7.1 still rejects `--subject-binding` (unknown option, exit 3). |
-| P2 | Canonical external-subject CI result | **Implemented on Core `main`** (`ax report --ci-result`, `axiom.ci-result.v1`, closed option set, exit 3 lookup failures, exit 0/1 result documents); consumed verbatim by this adapter in `ci-result` mode. Not yet in an official release (v0.7.1 has no `--ci-result`). |
-| P3 | Official runtime contract and preflight | **Implemented on Core `main`** (`axiom.runtime-contract.v1`, `ax version --preflight [--json]`, bundle `config/runtime/axiom.runtime-contract.json` digest-bound by `manifest.runtimeContractSha256`); consumed by this adapter in `ci-result` mode. Not yet in an official release; v0.7.1 ignores `--preflight` (legacy `ax version` output), so the adapter gates the new mode on the manifest field, not on the flag. |
+| P1 | Official execution-bound subject binding | **Released in v0.7.2** (`ax prove --subject-binding execution-bound`: measured checkout identity, exact/ancestor claim relation, fail-closed `SUBJECT_MISMATCH`/`SUBJECT_BINDING_*`); consumed by this adapter in `ci-result` mode. v0.7.1 still rejects `--subject-binding` (unknown option, exit 3). |
+| P2 | Canonical external-subject CI result | **Released in v0.7.2** (`ax report --ci-result`, `axiom.ci-result.v1`, closed option set, exit 3 lookup failures, exit 0/1 result documents); consumed verbatim by this adapter in `ci-result` mode. v0.7.1 has no `--ci-result`. |
+| P3 | Official runtime contract and preflight | **Released in v0.7.2** (`axiom.runtime-contract.v1`, `ax version --preflight [--json]`, bundle `config/runtime/axiom.runtime-contract.json` digest-bound by `manifest.runtimeContractSha256`); consumed by this adapter in `ci-result` mode. v0.7.1 ignores `--preflight` (legacy `ax version` output), so the adapter gates the new mode on the manifest field, not on the flag. |
 | P4 | Evidence Bundle v2 / replay distribution | Open. `evidence-verify` not in official release assets; standalone replay CLI absent. |
-| P5 | Public stable JSON schema / minimum fields | **Implemented on Core `main`**: `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, contract tests. Not yet in an official release. |
+| P5 | Public stable JSON schema / minimum fields | **Released in v0.7.2**: `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, contract tests. |
 | P6 | Source location / annotation fields | Open. No stable file:line fields in canonical report/display units; not a GitHub annotation contract. |
 
-P1/P2/P3/P5 remaining work is owned by Core: version bump and official
-`release-ship` dispatch so a release carries `runtimeContractSha256` and the new
-surfaces. Until then, the adapter's CI pins v0.7.1 and exercises `legacy`; the
-`ci-result` path is covered by unit tests (`tests/test_ci_contract.sh`) and was
-verified locally against a Core `main` bundle (`26f8c554...`, built `ax` SHA-256
-`ceedccb7...`). Note that on Core `main`, a subject tree that contains a module
-governed by a presence-optional Core overlay with a blob pin from another commit
-is refused by Core (exit 3) before verification; the adapter surfaces that as
-`INVALID_INPUT` with no CI result.
+P1/P2/P3/P5 are now satisfied by the official `v0.7.2` release; the adapter's CI
+(`smoke`, `real-subject`, `pinned-consumer`) pins `v0.7.2` and exercises the
+`ci-result` path end to end (verified locally against the real release assets:
+`INCONCLUSIVE` on the SHA-1 smoke fixture and `FAIL` on the public
+`iftech/nim-libp2p@583f2c2e…` ticket-wait subject). P4/P6 remain open in Core.
+Note that a subject tree containing a module governed by a presence-optional
+Core overlay with a different blob pin is refused by Core (exit 3) before
+verification; the adapter surfaces that as `INVALID_INPUT` with no CI result.
 
 ## 6. Compatibility changes
 

@@ -26,12 +26,13 @@ The repository contains:
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against
-official Axiom release artifacts. The Core CI contract path below is implemented
-against Core `main` (`26f8c554...`) and activates only for an official release
-whose manifest carries `runtimeContractSha256`; the current official `v0.7.1`
-stays on the legacy path. Callers should pin the Action by its full commit SHA,
-for example `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this
-SHA-256 repository uses 64-hex commit IDs, which the Actions runner accepts as
+official Axiom release artifacts. Official **v0.7.2** (`7b113013...`,
+2026-12-27) is the first release whose manifest carries
+`runtimeContractSha256`, so it runs in the Core CI contract mode below;
+`v0.7.1` and earlier stay on the legacy path. Callers should pin the Action by
+its full commit SHA, for example
+`uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
+repository uses 64-hex commit IDs, which the Actions runner accepts as
 full-length commit SHAs).
 
 | Input | Purpose |
@@ -52,7 +53,8 @@ full-length commit SHAs).
 ## Core CI contract mode
 
 A release whose `manifest.json` carries `runtimeContractSha256` ships Core's
-external-subject CI contract (P1/P2/P3/P5). For those releases the Action:
+external-subject CI contract (P1/P2/P3/P5); official `v0.7.2` is the first such
+release. For those releases the Action:
 
 1. verifies the bundled `config/runtime/axiom.runtime-contract.json` against
    `manifest.runtimeContractSha256`;
@@ -70,9 +72,18 @@ If any step of that contract fails (preflight not READY, invalid or mismatched
 `verdict=UNKNOWN` or Core's own refusal projection; it never upgrades the
 outcome to success.
 
-Earlier releases (for example `v0.7.1`) do not carry `runtimeContractSha256`;
-the Action keeps the static declared-pin path and mechanical exit projection
-documented above.
+Official `v0.7.2` carries this contract (manifest `runtimeContractSha256`
+`e9848f2f...733616f`); `v0.7.1` and earlier do not, so the Action keeps the
+static declared-pin path and mechanical exit projection documented above.
+
+In `ci-result` mode Core validates the subject checkout fail-closed: the
+worktree must be clean, the `origin` remote must match the declared
+`subject.repository`, and **every** presence-optional Core overlay whose
+governed module exists in the checkout must match the overlay's blob pin. A
+tree containing a same-path module with different bytes (for example
+`libp2p/protocols/kademlia/protobuf.nim` when citing the ticket-wait overlay's
+pinned commit) is refused with exit 3 (`INVALID_INPUT`), not treated as
+inert.
 
 ## Usage
 
@@ -104,7 +115,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
         with:
-          axiom-release-tag: v0.7.1
+          axiom-release-tag: v0.7.2
           proposals-path: .github/axiom/proposals.json
           subject-path: .
           artifact-name: axiom-diagnostic
@@ -147,7 +158,7 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   `execution-bound` contract Core measures the checkout and records the
   declared claim separately, accepting an exact or ancestor declared commit.
 - It does **not** claim Evidence Bundle / portable certificate support; that surface is
-  not part of the official v0.7.1 distribution (Core prerequisite P4).
+  not part of the official v0.7.2 distribution (Core prerequisite P4).
 
 ## Layout
 
