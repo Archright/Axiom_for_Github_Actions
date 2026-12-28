@@ -83,14 +83,15 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@6b98798e356cfa5e92bc851af690b2f313b3fe108a4338e05b87c94425651b0d
+        uses: Archright/Axiom_for_Github_Actions@15f23ec4f274c8024283c1991067270849d3c4a513b66550a2e8553c320540b7
         continue-on-error: true
         with:
-          axiom-release-tag: v0.8.1
+          axiom-release-tag: v0.9.0
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
           capsule-followup: true
+          bundle-followup: true
 
       - name: Assert pinned action outputs
         env:
@@ -108,6 +109,14 @@ jobs:
           CAPSULE_ASSESSMENT_COMPLETENESS: ${{ steps.pinned-axiom.outputs.capsule-assessment-completeness }}
           CAPSULE_CLAIM_ASSESSMENTS: ${{ steps.pinned-axiom.outputs.capsule-claim-assessments }}
           CAPSULE_PROVENANCE_STATUS: ${{ steps.pinned-axiom.outputs.capsule-provenance-status }}
+          BUNDLE_STATUS: ${{ steps.pinned-axiom.outputs.bundle-status }}
+          BUNDLE_PATH: ${{ steps.pinned-axiom.outputs.bundle-path }}
+          BUNDLE_VERIFY_EXIT: ${{ steps.pinned-axiom.outputs.bundle-verify-exit }}
+          BUNDLE_EVIDENCE_DIGEST: ${{ steps.pinned-axiom.outputs.bundle-evidence-digest }}
+          BUNDLE_PROVENANCE_DIGEST: ${{ steps.pinned-axiom.outputs.bundle-provenance-digest }}
+          BUNDLE_DIGEST: ${{ steps.pinned-axiom.outputs.bundle-digest }}
+          BUNDLE_CERT_COUNT: ${{ steps.pinned-axiom.outputs.bundle-cert-count }}
+          BUNDLE_REQUIRED_LEGS: ${{ steps.pinned-axiom.outputs.bundle-required-legs }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
@@ -151,8 +160,8 @@ jobs:
             test "$DIAG_OMITTED" = "0"
             # P4 A2 optional evidence capsule (opt-in true, non-authority):
             # the pinned action (opt-in consumer) must emit the capsule summary
-            # and report the honest `not-produced` outcome on official v0.8.1,
-            # with verdict/exit above unchanged. The official v0.8.1 bundle
+            # and report the honest `not-produced` outcome on official v0.9.0,
+            # with verdict/exit above unchanged. The official v0.9.0 bundle
             # carries the capsule policy bytes, so the refusal is about replay
             # evidence (the smoke fixture has no replay-confirmed disproof and
             # the hosted runner provisions no Nim replay toolchain); every
@@ -172,6 +181,31 @@ jobs:
                    and .capsule.export.valid == true
                    and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '(.capsule.export.detail // "") | (test("policy file unreadable") | not) and (test("replay") or test("disproof") or test("replay material"))' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
+            # non-authority. The pinned action (P4 B3 consumer) must emit the
+            # bundle summary and report the honest `not-produced` outcome on
+            # official v0.9.0: the smoke fixture has no sealed canonicalEvidence
+            # rows, so the canonical export is not attempted and the verify
+            # step never runs. Every bundle output stays empty and verdict/exit
+            # above remain unchanged.
+            jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "40bd1e5f28743247a9e273a4f261d76b30ca415e067480b5b4f8c18be1862430"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$BUNDLE_STATUS" = "not-produced"
+            test -z "$BUNDLE_PATH"
+            test -z "$BUNDLE_VERIFY_EXIT"
+            test -z "$BUNDLE_EVIDENCE_DIGEST"
+            test -z "$BUNDLE_PROVENANCE_DIGEST"
+            test -z "$BUNDLE_DIGEST"
+            test -z "$BUNDLE_CERT_COUNT"
+            test -z "$BUNDLE_REQUIRED_LEGS"
+            test ! -d "$RUNNER_TEMP/axiom-diagnostic/evidence-bundle"
+            jq -e '.bundle.status == "not-produced"
+                   and .bundle.canonicalExport.present == false
+                   and .bundle.canonicalExportVerification.present == false
+                   and .bundle.export.present == false
+                   and .bundle.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '(.bundle.export.detail // "") | test("canonicalEvidence")' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
