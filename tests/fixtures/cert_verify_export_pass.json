@@ -1,0 +1,10 @@
+{
+  "schema": "axiom.cert-verify-export.v1",
+  "verdict": "PASS",
+  "reasonCode": null,
+  "codes": [],
+  "certificateSetDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "certificateBodiesPresent": true,
+  "entryCount": 2,
+  "closure": "not-claimed"
+}

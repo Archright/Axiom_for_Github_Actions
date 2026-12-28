@@ -41,6 +41,8 @@ contract and project its results onto external platforms.
 │      consume runOutcome.verdict verbatim;            │  │
 │      optional v0.8.0+ capsule-export/-verify (non-   │  │
 │      authority)                                      │◄─┘
+│      optional v0.9.0+ canonical export -> evidence   │  │
+│      bundle -> evidence-verify verify (non-auth.)    │◄─┘
 │  - persist diagnostic bundle                         │
 └──────────────┬───────────────────────────────────────┘
                │
@@ -200,13 +202,17 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
 
 ## 5. Component design
 
-- **`action.yml`** — Composite Action metadata: five inputs, eleven outputs
-  (`exit-code`, `verdict`, `report-path`, `ci-result-path`,
-  `diagnostics-annotation-count`, `diagnostics-omitted-count`,
-  `capsule-status`, `capsule-path`, `capsule-verdict`, `capsule-integrity`,
-  `capsule-claim-status`, `capsule-assessment-completeness`,
-  `capsule-claim-assessments`, `capsule-provenance-status`), one bash step plus the
-  pinned upload step.
+- **`action.yml`** — Composite Action metadata: seven inputs (`axiom-release-tag`,
+  `proposals-path`, `subject-path`, `subject-repository`, `artifact-name`,
+  `capsule-followup`, `bundle-followup`), 22 outputs (`exit-code`, `verdict`,
+  `report-path`, `ci-result-path`, `diagnostics-annotation-count`,
+  `diagnostics-omitted-count`, `capsule-status`, `capsule-path`,
+  `capsule-verdict`, `capsule-integrity`, `capsule-claim-status`,
+  `capsule-assessment-completeness`, `capsule-claim-assessments`,
+  `capsule-provenance-status`, `bundle-status`, `bundle-path`,
+  `bundle-verify-exit`, `bundle-evidence-digest`, `bundle-provenance-digest`,
+  `bundle-digest`, `bundle-cert-count`, `bundle-required-legs`), one bash step
+  plus the pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
   `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
@@ -229,12 +235,26 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   `ax cert capsule-verify --capsule ... --json` as a non-authority follow-up.
   The follow-up is opt-in (`capsule-followup` input, default `false`); all
   capsule outputs are cleared whenever `capsule-status` is not `produced`.
+- **`scripts/lib/ci_bundle.sh`** — v0.9.0 Evidence Bundle v2 follow-up:
+  `bundle_version_supported` (manifest version `X.Y.Z` >= `0.9.0`),
+  `bundle_verifier_check` (extracted `evidence-verify` digest equals
+  `manifest.evidenceVerifierSha256`), fail-closed validation of
+  `axiom.cert-export.v1`, `axiom.cert-verify-export.v1`, and
+  `axiom.evidence-bundle.verify.v1`, proof-state proposition/target builders,
+  and `bundle_consume` running `ax cert export` → `ax cert verify-export` →
+  `evidence-verify export --canonical-export` → `evidence-verify verify
+  --profile core --json` as a non-authority follow-up. The follow-up is opt-in
+  (`bundle-followup` input, default `false`); all bundle outputs are cleared
+  whenever `bundle-status` is not `produced`, and the `evidence-bundle/`
+  directory is removed on any failure.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   preflight/run → consume CI result or project exit → render optional
-  diagnostics → optional capsule follow-up → persist.
+  diagnostics → optional capsule follow-up → optional bundle follow-up →
+  persist.
 - **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
-  **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`** — unit tests
-  using synthetic contract fixtures (`tests/fixtures/`).
+  **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`**,
+  **`tests/test_ci_bundle.sh`** — unit tests using synthetic contract fixtures
+  (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.
@@ -292,7 +312,7 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    canonical external-subject CI result (P2), runtime contract/preflight (P3),
    public schema (P5). **Released in official `v0.7.2`** and **consumed by this
    adapter** in `ci-result` mode (manifest `runtimeContractSha256` gate). CI
-   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.8.0` and exercises the
+   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.0` and exercises the
    canonical `axiom.ci-result.v1` path end to end. `v0.7.3` adds the optional
    P6 diagnostics surface (Core-resolved unit locations rendered as
    non-authority GitHub workflow annotations; see
@@ -300,7 +320,11 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    CLI surfaces consumed as a non-authority follow-up
    (`docs/integration-contract.md` §1.6.2); the official v0.8.0 bundle does not
    carry the policy bytes `capsule-export` requires, so export fails closed
-   there. Evidence Bundle v2 remains open.
+   there (repaired in v0.8.1). `v0.9.0` adds the standalone `evidence-verify`
+   binary in the release bundle and Core's canonical admission export transition
+   (`evidence-verify export --canonical-export`, `--profile core|full`,
+   `--require-leg`), consumed as an opt-in non-authority follow-up
+   (`docs/integration-contract.md` §1.6.3).
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
@@ -327,5 +351,9 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    P4 A2 (v0.8.0 `ax cert capsule-export` / `ax cert capsule-verify --json`,
    `axiom.cert-capsule-verify.v1`) is consumed as a non-authority follow-up;
    the official v0.8.0 bundle does not carry the policy bytes `capsule-export`
-   requires, so export fails closed on the official bundle and the adapter
-   records `capsule-status=not-produced` honestly.
+   requires, so export fails closed on the official bundle (v0.8.1+ bundles
+   carry the policy bytes) and the adapter records `capsule-status=not-produced`
+   honestly. P4 B2/B3 (v0.9.0 `evidence-verify` in the official bundle and the
+   canonical-export bundle chain) is consumed as an opt-in non-authority
+   follow-up (`bundle-followup`, default `false`), kept to `--profile core`
+   (bundle-only legs; kernel/provenance/mergeAuthority stay `NOT_CHECKED`).

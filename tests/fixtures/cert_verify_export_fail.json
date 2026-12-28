@@ -1,0 +1,10 @@
+{
+  "schema": "axiom.cert-verify-export.v1",
+  "verdict": "FAIL",
+  "reasonCode": "CERT_SET_DIGEST_MISMATCH",
+  "codes": ["CERT_SET_DIGEST_MISMATCH"],
+  "certificateSetDigest": null,
+  "certificateBodiesPresent": false,
+  "entryCount": 0,
+  "closure": "not-claimed"
+}

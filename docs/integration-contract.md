@@ -126,12 +126,14 @@ Axiom Core's exit mapping (`src/cli/cli_outcome.nim`):
 
 Inputs: `axiom-release-tag`, `proposals-path`, `subject-path`,
 `subject-repository`, `artifact-name`, `capsule-followup` (opt-in, default
-`false`).
+`false`), `bundle-followup` (opt-in, default `false`).
 Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
 `diagnostics-annotation-count`, `diagnostics-omitted-count`, `capsule-status`,
 `capsule-path`, `capsule-verdict`, `capsule-integrity`, `capsule-claim-status`,
 `capsule-assessment-completeness`, `capsule-claim-assessments`,
-`capsule-provenance-status`.
+`capsule-provenance-status`, `bundle-status`, `bundle-path`,
+`bundle-verify-exit`, `bundle-evidence-digest`, `bundle-provenance-digest`,
+`bundle-digest`, `bundle-cert-count`, `bundle-required-legs`.
 
 - `exit-code` is always the exact `ax prove` process exit code.
 - `verdict`: in `ci-result` mode, Core's `runOutcome.verdict` from the validated
@@ -158,6 +160,19 @@ Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
   `not-produced` when export is refused or verification fails. The other
   capsule outputs are populated verbatim from Core's validated verify document
   only when `capsule-status` is `produced`, and are empty otherwise. Capsule
+  results never change `verdict` or `exit-code`.
+- `bundle-status` / `bundle-path` / `bundle-verify-exit` /
+  `bundle-evidence-digest` / `bundle-provenance-digest` / `bundle-digest` /
+  `bundle-cert-count` / `bundle-required-legs`: non-authority Evidence Bundle v2
+  follow-up results (§1.6.3). `bundle-status` is `unsupported` on releases
+  before `v0.9.0` (no `manifest.evidenceVerifierSha256`), `not-attempted` when
+  the `bundle-followup` opt-in input is not `true`, when prove did not complete
+  in-contract (exit 0/1 with a persisted state), or when the run accounting is
+  broken; `produced` when the canonical certificate export, the Evidence Bundle
+  export, and `evidence-verify verify --profile core` all PASS; and
+  `not-produced` when any step is refused. The other bundle outputs are
+  populated from Core's validated `axiom.evidence-bundle.verify.v1` outcome
+  only when `bundle-status` is `produced`, and are empty otherwise. Bundle
   results never change `verdict` or `exit-code`.
 
 `proposals-path` and `subject-path` are workspace-relative and must not escape
@@ -196,6 +211,13 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   export was attempted, `capsule-verify.json` (+ `.err`) when verification ran,
   and the `capsule/` directory only when export and verification both PASS
   (`capsule-status=produced`)
+- in `ci-result` mode on `v0.9.0`+ with `bundle-followup: true`:
+  `bundle-summary.json`, `bundle-propositions.json`,
+  `canonical-export.json` (+ `.err`), `canonical-export/vault/`,
+  `cert-export-verification.json` (+ `.err`), `bundle-export.json` (+ `.err`),
+  `bundle-verify.json` (+ `.err`) when the bundle chain ran, and the
+  `evidence-bundle/` directory only when export and verify both PASS
+  (`bundle-status=produced`)
 
 This artifact is **diagnostic**, not an evidence/certificate product. Its
 `diagnostic.json` is this repository's own schema; it is not a Core document.
@@ -365,6 +387,65 @@ path `provenanceAuthenticity`/`provenanceAnchorStatus` stay `UNKNOWN`
 (`anchor-missing`) and `claimStatus` stays `UNKNOWN`; the adapter never promotes
 them.
 
+### 1.6.3 Optional Core Evidence Bundle v2 follow-up (P4 B3, v0.9.0+)
+
+`v0.9.0` ships the standalone `evidence-verify` binary in the release bundle
+(root `evidence-verify`, digest-bound by `manifest.evidenceVerifierSha256` and
+optional `manifest.verifierBuildId`) and lands Core's canonical admission
+export transition (`evidence-verify export --canonical-export <dir>` consumes
+the `ax cert export` set; `evidence-verify verify` gains required-leg
+enforcement). The adapter consumes this surface as an opt-in, non-authority
+follow-up after an in-contract prove run:
+
+1. Opt-in and gating: the follow-up runs only when the `bundle-followup` Action
+   input is `true` (or `1`); the default is `false`. It is attempted only when
+   opted in, the verified manifest version is `X.Y.Z` >= `0.9.0` and carries a
+   64-hex `evidenceVerifierSha256`, `ax prove` exited 0 or 1, a proof state was
+   persisted, and the run accounting is not broken. Otherwise `bundle-status`
+   is `unsupported` (before v0.9.0 / no digest), `not-attempted` (opt-in off,
+   not in-contract, broken accounting), and no bundle command is invoked. On a
+   release that declares `evidenceVerifierSha256`, the extracted
+   `evidence-verify` binary must exist, be executable, and match the manifest
+   digest (fail-closed, before any `ax prove` run).
+2. Canonical admission export: the adapter builds the run-scoped scope from
+   the proof state's sealed `unitEvidenceRefs[].canonicalEvidence` rows (the
+   `propositionHash` -> `canonicalProposition` map and the unit keys as
+   `--target` values) and runs
+   `AXIOM_ROOT=<bundle> ax cert export --vault <state>/build/certificates --out
+   <diagnostic>/canonical-export --target <unit> ... --json` followed by
+   `ax cert verify-export --bundle <diagnostic>/canonical-export/vault --target
+   <unit> ... --json`. Both stdout documents are validated against
+   `axiom.cert-export.v1` and `axiom.cert-verify-export.v1`; a refusal or a
+   non-PASS verdict stops the chain (`bundle-status=not-produced`).
+3. Evidence Bundle v2 export/verify: the adapter runs
+   `evidence-verify export <state> <repository> <commit> <base> <subject-dir>
+   <diagnostic>/evidence-bundle --canonical-export <diagnostic>/canonical-export
+   --propositions <map> --head-sha <commit> [--run-id <id>] [--run-attempt <n>]
+   [--event <name>] [--workflow-path <path> --workflow-ref <ref>]` and then
+   `evidence-verify verify <diagnostic>/evidence-bundle --profile core --json`.
+   The verify outcome is validated as `axiom.evidence-bundle.verify.v1`: six
+   named legs with closed statuses, `requiredLegs` subset, 64-hex digests, and
+   Core's fail-closed coupling (`exitCode 0` requires every required leg to be
+   `PASS`; `exitCode 1` requires at least one required leg to be non-`PASS`).
+   `evidence-verify verify --profile core --json` defaults to bundle-only legs
+   (`bundleContent`, `certEvidence`, `subjectBinding`); optional legs (`kernel`,
+   `provenance`, `mergeAuthority`) stay `NOT_CHECKED` and are never promoted by
+   the adapter.
+4. When the verify exit code is 0 and the outcome validates,
+   `bundle-status=produced`, `bundle-path=evidence-bundle`, and the bundle
+   directory is retained in the diagnostic artifact. `bundle-verify-exit`,
+   `bundle-evidence-digest`, `bundle-provenance-digest`, `bundle-digest`,
+   `bundle-cert-count`, and `bundle-required-legs` expose Core's validated
+   fields verbatim. All of them are empty whenever `bundle-status` is not
+   `produced`; the `evidence-bundle/` directory is removed on any failure.
+
+Non-authority: an export outcome or a bundle verify exit never changes the
+Action's `verdict`, `exit-code`, or step/job outcome. The bundle verify
+outcome verifies a bundle directory (bundle self-consistency and certificate
+identity recomputation); it is not a subject verdict and is never mapped into
+`runOutcome.verdict`. The adapter does not re-derive any certificate field,
+leg status, or digest.
+
 **Official v0.8.0 bundle limitation (observed, not papered over; repaired in
 v0.8.1).** The official v0.8.0 bundle carries `.axiom_root`, `config/spec/`,
 `config/runtime/`, `data/verification_scope.lock`, `data/baseline.json`, and
@@ -429,16 +510,30 @@ stays inert for ticket-wait and passes.
   resolves, guesses, or re-derives a location, and does not call the Checks
   API.
 - ~~No Evidence Bundle v2 / `evidence-verify` / portable certificate~~ —
-  **partly superseded in v0.8.0** for the evidence capsule (§1.6.2). v0.8.0
-  ships `ax cert capsule-export` and `ax cert capsule-verify --json`
-  (`axiom.cert-capsule-verify.v1`) for one `replay_observation` claim on the
-  replay-confirmed disproof path; the adapter consumes them as a non-authority
-  follow-up. There is still no Evidence Bundle v2 / `evidence-verify` binary in
-  the official release assets, and no capsule output is a subject verdict.
+  **superseded in v0.9.0** for the standalone evidence verifier distribution
+  (§1.6.3). v0.8.0 shipped the evidence-capsule CLI surfaces
+  (`ax cert capsule-export`, `ax cert capsule-verify --json`,
+  `axiom.cert-capsule-verify.v1`) for one `replay_observation` claim on the
+  replay-confirmed disproof path (§1.6.2). v0.9.0 ships the standalone
+  `evidence-verify` binary in the bundle and the canonical export
+  consumption/required-leg surfaces; the adapter consumes them as an opt-in,
+  non-authority follow-up. No capsule output and no bundle output is a subject
+  verdict.
 - No VKD claim about the subject.
 - No capsule toolchain provisioning: the Action never installs Nim, Lean/Z3,
   or replay dependency roots; `capsule-export` re-executes the recorded replay
   harness and fails closed when the caller environment lacks them (§1.6.2).
+- No `evidence-verify --kernel` / full-profile verification from the Action:
+  the bundle follow-up uses `--profile core` (bundle-only legs). Kernel
+  re-execution (`--kernel`) requires the pinned Lean/Z3 toolchain and the
+  same verifier build; provenance and merge-authority legs require external
+  GitHub observations not supplied by the adapter. The adapter never promotes
+  `NOT_CHECKED` optional legs.
+- No Lean/Z3 toolchain provisioning for bundle export: `evidence-verify export`
+  measures the live toolchain (`proofs/lean-toolchain`, `lean --version`, and
+  the pinned Z3 binary against `data/policy/z3_binary_checksums.json`) and
+  fails closed without it (`bundle-status=not-produced`, Core's detail
+  recorded verbatim).
 
 ## 3. Trust boundaries
 
@@ -488,20 +583,22 @@ stays inert for ticket-wait and passes.
 | P1 | Official execution-bound subject binding | **Released in v0.7.2** (`ax prove --subject-binding execution-bound`: measured checkout identity, exact/ancestor claim relation, fail-closed `SUBJECT_MISMATCH`/`SUBJECT_BINDING_*`); consumed by this adapter in `ci-result` mode. v0.7.1 still rejects `--subject-binding` (unknown option, exit 3). |
 | P2 | Canonical external-subject CI result | **Released in v0.7.2** (`ax report --ci-result`, `axiom.ci-result.v1`, closed option set, exit 3 lookup failures, exit 0/1 result documents); consumed verbatim by this adapter in `ci-result` mode. v0.7.1 has no `--ci-result`. |
 | P3 | Official runtime contract and preflight | **Released in v0.7.2** (`axiom.runtime-contract.v1`, `ax version --preflight [--json]`, bundle `config/runtime/axiom.runtime-contract.json` digest-bound by `manifest.runtimeContractSha256`); consumed by this adapter in `ci-result` mode. v0.7.1 ignores `--preflight` (legacy `ax version` output), so the adapter gates the new mode on the manifest field, not on the flag. |
-| P4 | Evidence Bundle v2 / replay distribution | **In progress (A1 released in v0.8.0)**: `ax cert capsule-export` and `ax cert capsule-verify --json` (`axiom.cert-capsule-verify.v1`) ship in official `v0.8.0` for one `replay_observation` claim; consumed by this adapter as a non-authority follow-up (§1.6.2). Evidence Bundle v2 / `evidence-verify` is still not in official release assets. The official v0.8.0 bundle does not carry the policy bytes `capsule-export` requires, so export fails closed on the official bundle. |
+| P4 | Evidence Bundle v2 / replay distribution | **A1 released in v0.8.0; B2 released in v0.9.0**: `ax cert capsule-export` / `ax cert capsule-verify --json` (`axiom.cert-capsule-verify.v1`) ship in official `v0.8.0` for one `replay_observation` claim and are consumed as an opt-in non-authority follow-up (§1.6.2). Official `v0.9.0` ships the standalone `evidence-verify` binary in the bundle (`manifest.evidenceVerifierSha256`, optional `verifierBuildId`), canonical export consumption (`--canonical-export`), and required-leg profiles; consumed as an opt-in non-authority follow-up (§1.6.3). The official v0.8.0 bundle does not carry the policy bytes `capsule-export` requires (repaired in v0.8.1). |
 | P5 | Public stable JSON schema / minimum fields | **Released in v0.7.2**: `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, contract tests. |
 | P6 | Source location / annotation fields | **Released in v0.7.3**: optional additive `diagnostics` block (`axiom.ci-diagnostics.v1`, Core contract §3.8) with Core-resolved unit locations bound to the measured module blob digest; rendered by this adapter as non-authority GitHub workflow annotations (§1.6.1). v0.7.2 and earlier omit the block. |
 
 P1/P2/P3/P5 are satisfied by the official `v0.7.2` release; `v0.7.3` adds the
 optional P6 diagnostics surface; `v0.8.0` adds the P4 A2 evidence-capsule CLI
 surfaces (`ax cert capsule-export` / `ax cert capsule-verify --json`), consumed
-as a non-authority follow-up. The adapter's CI (`smoke`, `real-subject`,
-`pinned-consumer`) pins the current official release and exercises the
-`ci-result` path end to end (verified locally against the real release assets:
-`INCONCLUSIVE` on the SHA-1 smoke fixture and `FAIL` on the public
-`iftech/nim-libp2p@583f2c2e…` ticket-wait subject); on `v0.8.0` the capsule
-follow-up is asserted to record `not-produced` honestly without changing verdict
-or exit. Evidence Bundle v2 remains open in Core.
+as a non-authority follow-up; `v0.9.0` adds P4 B2/B3: the standalone
+`evidence-verify` binary in the official bundle and the canonical-export
+Evidence Bundle v2 chain, consumed as an opt-in non-authority follow-up. The
+adapter's CI (`smoke`, `real-subject`, `pinned-consumer`) pins the current
+official release and exercises the `ci-result` path end to end (verified
+locally against the real release assets: `INCONCLUSIVE` on the SHA-1 smoke
+fixture and `FAIL` on the public `iftech/nim-libp2p@583f2c2e…` ticket-wait
+subject); the capsule and bundle follow-ups are asserted to record their honest
+outcomes without changing verdict or exit.
 Note that a subject tree containing a module governed by a presence-optional
 Core overlay with a different blob pin is refused by Core (exit 3) before
 verification; the adapter surfaces that as `INVALID_INPUT` with no CI result.

@@ -53,8 +53,10 @@ jobs:
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
             scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
+            scripts/lib/ci_bundle.sh \
             tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
-            tests/test_ci_contract.sh tests/test_ci_capsule.sh scripts/validate.sh
+            tests/test_ci_contract.sh tests/test_ci_capsule.sh \
+            tests/test_ci_bundle.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -64,10 +66,12 @@ jobs:
           bash -n scripts/lib/ci_contract.sh
           bash -n scripts/lib/ci_diagnostics.sh
           bash -n scripts/lib/ci_capsule.sh
+          bash -n scripts/lib/ci_bundle.sh
           bash -n tests/test_exit_projection.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
           bash -n tests/test_ci_capsule.sh
+          bash -n tests/test_ci_bundle.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
@@ -77,6 +81,7 @@ jobs:
           bash tests/test_ci_diagnostics.sh
           bash tests/test_ci_contract.sh
           bash tests/test_ci_capsule.sh
+          bash tests/test_ci_bundle.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -155,11 +160,12 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.8.1
+          axiom-release-tag: v0.9.0
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
           capsule-followup: true
+          bundle-followup: true
 
       - name: Assert smoke outputs
         env:
@@ -177,6 +183,14 @@ jobs:
           CAPSULE_ASSESSMENT_COMPLETENESS: ${{ steps.run-axiom.outputs.capsule-assessment-completeness }}
           CAPSULE_CLAIM_ASSESSMENTS: ${{ steps.run-axiom.outputs.capsule-claim-assessments }}
           CAPSULE_PROVENANCE_STATUS: ${{ steps.run-axiom.outputs.capsule-provenance-status }}
+          BUNDLE_STATUS: ${{ steps.run-axiom.outputs.bundle-status }}
+          BUNDLE_PATH: ${{ steps.run-axiom.outputs.bundle-path }}
+          BUNDLE_VERIFY_EXIT: ${{ steps.run-axiom.outputs.bundle-verify-exit }}
+          BUNDLE_EVIDENCE_DIGEST: ${{ steps.run-axiom.outputs.bundle-evidence-digest }}
+          BUNDLE_PROVENANCE_DIGEST: ${{ steps.run-axiom.outputs.bundle-provenance-digest }}
+          BUNDLE_DIGEST: ${{ steps.run-axiom.outputs.bundle-digest }}
+          BUNDLE_CERT_COUNT: ${{ steps.run-axiom.outputs.bundle-cert-count }}
+          BUNDLE_REQUIRED_LEGS: ${{ steps.run-axiom.outputs.bundle-required-legs }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
@@ -250,6 +264,29 @@ jobs:
             # policy requirement is met by the official v0.8.1 bundle: the
             # refusal is about replay evidence, not missing policy bytes.
             jq -e '(.capsule.export.detail // "") | (test("policy file unreadable") | not) and (test("replay") or test("disproof") or test("replay material"))' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
+            # non-authority. The smoke fixture has no governed unit evidence
+            # (unitEvidenceRefs empty), so the canonical certificate export is
+            # not attempted and the honest outcome is `not-produced`; the
+            # refused outcome must never change verdict/exit and every bundle
+            # output stays empty.
+            jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$BUNDLE_STATUS" = "not-produced"
+            test -z "$BUNDLE_PATH"
+            test -z "$BUNDLE_VERIFY_EXIT"
+            test -z "$BUNDLE_EVIDENCE_DIGEST"
+            test -z "$BUNDLE_PROVENANCE_DIGEST"
+            test -z "$BUNDLE_DIGEST"
+            test -z "$BUNDLE_CERT_COUNT"
+            test -z "$BUNDLE_REQUIRED_LEGS"
+            jq -e '.bundle.status == "not-produced"
+                   and .bundle.canonicalExport.present == false
+                   and .bundle.canonicalExportVerification.present == false
+                   and .bundle.export.present == false
+                   and .bundle.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test ! -d "$RUNNER_TEMP/axiom-diagnostic/evidence-bundle"
+            jq -e '(.bundle.export.detail // "") | test("canonicalEvidence")' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
@@ -333,12 +370,13 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.8.1
+          axiom-release-tag: v0.9.0
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
           artifact-name: axiom-diagnostic-real-subject
           capsule-followup: true
+          bundle-followup: true
 
       - name: Assert real-subject outputs
         env:
@@ -356,6 +394,14 @@ jobs:
           CAPSULE_ASSESSMENT_COMPLETENESS: ${{ steps.run-axiom.outputs.capsule-assessment-completeness }}
           CAPSULE_CLAIM_ASSESSMENTS: ${{ steps.run-axiom.outputs.capsule-claim-assessments }}
           CAPSULE_PROVENANCE_STATUS: ${{ steps.run-axiom.outputs.capsule-provenance-status }}
+          BUNDLE_STATUS: ${{ steps.run-axiom.outputs.bundle-status }}
+          BUNDLE_PATH: ${{ steps.run-axiom.outputs.bundle-path }}
+          BUNDLE_VERIFY_EXIT: ${{ steps.run-axiom.outputs.bundle-verify-exit }}
+          BUNDLE_EVIDENCE_DIGEST: ${{ steps.run-axiom.outputs.bundle-evidence-digest }}
+          BUNDLE_PROVENANCE_DIGEST: ${{ steps.run-axiom.outputs.bundle-provenance-digest }}
+          BUNDLE_DIGEST: ${{ steps.run-axiom.outputs.bundle-digest }}
+          BUNDLE_CERT_COUNT: ${{ steps.run-axiom.outputs.bundle-cert-count }}
+          BUNDLE_REQUIRED_LEGS: ${{ steps.run-axiom.outputs.bundle-required-legs }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
@@ -427,6 +473,28 @@ jobs:
             # policy requirement is met by the official v0.8.1 bundle: the
             # refusal is about replay evidence, not missing policy bytes.
             jq -e '(.capsule.export.detail // "") | (test("policy file unreadable") | not) and (test("replay") or test("disproof") or test("replay material"))' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
+            # non-authority. The real-subject ticket-wait lane is a
+            # disproved/unresolved claim, not a verified certificate set, so
+            # the bundle chain cannot produce a bundle on the hosted runner
+            # (no Lean/Z3 toolchain provisioned, no canonical certificate
+            # claim); the honest outcome is `not-produced` and the verify step
+            # must never run. The refused outcome must never change
+            # verdict/exit and every bundle output stays empty.
+            jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            test "$BUNDLE_STATUS" = "not-produced"
+            test -z "$BUNDLE_PATH"
+            test -z "$BUNDLE_VERIFY_EXIT"
+            test -z "$BUNDLE_EVIDENCE_DIGEST"
+            test -z "$BUNDLE_PROVENANCE_DIGEST"
+            test -z "$BUNDLE_DIGEST"
+            test -z "$BUNDLE_CERT_COUNT"
+            test -z "$BUNDLE_REQUIRED_LEGS"
+            test ! -d "$RUNNER_TEMP/axiom-diagnostic/evidence-bundle"
+            jq -e '.bundle.status == "not-produced"
+                   and .bundle.verify.present == false
+                   and (.bundle.export.detail | type == "string" and length > 0)' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
