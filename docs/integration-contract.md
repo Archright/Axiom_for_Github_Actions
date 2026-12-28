@@ -125,10 +125,12 @@ Axiom Core's exit mapping (`src/cli/cli_outcome.nim`):
 ### 1.4 Action interface
 
 Inputs: `axiom-release-tag`, `proposals-path`, `subject-path`,
-`subject-repository`, `artifact-name`.
+`subject-repository`, `artifact-name`, `capsule-followup` (opt-in, default
+`false`).
 Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
 `diagnostics-annotation-count`, `diagnostics-omitted-count`, `capsule-status`,
-`capsule-path`, `capsule-verdict`, `capsule-claim-status`,
+`capsule-path`, `capsule-verdict`, `capsule-integrity`, `capsule-claim-status`,
+`capsule-assessment-completeness`, `capsule-claim-assessments`,
 `capsule-provenance-status`.
 
 - `exit-code` is always the exact `ax prove` process exit code.
@@ -145,15 +147,18 @@ Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
   the result carries no valid diagnostics block; see §1.6.1. Annotations are
   non-authority and never change `verdict` or `exit-code`.
 - `capsule-status` / `capsule-path` / `capsule-verdict` /
-  `capsule-claim-status` / `capsule-provenance-status`: non-authority evidence
-  capsule follow-up results (§1.6.2). `capsule-status` is `unsupported` on
-  releases before `v0.8.0`, `not-attempted` when prove did not complete
-  in-contract (exit 0/1 with a persisted state) or the run accounting is
-  broken, `produced` when both `ax cert capsule-export` and
-  `ax cert capsule-verify` PASS, and `not-produced` when export is refused or
-  verification fails. The other capsule outputs are populated only when
-  `capsule-status` is `produced`. Capsule results never change `verdict` or
-  `exit-code`.
+  `capsule-integrity` / `capsule-claim-status` /
+  `capsule-assessment-completeness` / `capsule-claim-assessments` /
+  `capsule-provenance-status`: non-authority evidence capsule follow-up
+  results (§1.6.2). `capsule-status` is `unsupported` on releases before
+  `v0.8.0`, `not-attempted` when the `capsule-followup` opt-in input is not
+  `true`, when prove did not complete in-contract (exit 0/1 with a persisted
+  state), or when the run accounting is broken; `produced` when both
+  `ax cert capsule-export` and `ax cert capsule-verify` PASS; and
+  `not-produced` when export is refused or verification fails. The other
+  capsule outputs are populated verbatim from Core's validated verify document
+  only when `capsule-status` is `produced`, and are empty otherwise. Capsule
+  results never change `verdict` or `exit-code`.
 
 `proposals-path` and `subject-path` are workspace-relative and must not escape
 the workspace. Subject identity is the 40-hex SHA-1 HEAD of `subject-path`
@@ -172,9 +177,11 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   `result.canonicalCiResultValid`, `diagnostics` (the adapter's own emission
   summary: `present`, `valid`, `totalCount`, `itemsCount`, `annotationCount`,
   `omittedCount`, `emittedBySeverity`, `omittedBySeverity`), and `capsule` (the
-  adapter's own summary of the optional capsule follow-up: `supported`,
-  `attempted`, `status`, `capsulePath`, validated `export` and `verify` fields;
-  see §1.6.2)
+  adapter's own summary of the optional capsule follow-up: `optIn`,
+  `supported`, `attempted`, `status`, `capsulePath`, validated `export` and
+  `verify` fields (`capsuleIntegrity`, `claimStatus`,
+  `assessmentCompleteness`, `claimAssessments`, `provenanceAnchorStatus`); see
+  §1.6.2)
 - `capsule-summary.json` (same capsule summary, also stored as a standalone
   file)
 - `attestation-verified.json` (output of `gh attestation verify --format json`)
@@ -309,11 +316,13 @@ usage) and `ax cert capsule-verify --capsule <dir> --json`
 consumes these surfaces as a non-authority follow-up after an in-contract prove
 run:
 
-1. The follow-up is attempted only when the verified manifest version is
-   `X.Y.Z` >= `0.8.0`, `ax prove` exited 0 or 1, a proof state was persisted,
-   and the run accounting is not broken. Otherwise `capsule-status` is
-   `unsupported` (before v0.8.0) or `not-attempted`, and no capsule command is
-   invoked.
+1. Opt-in: the follow-up runs only when the `capsule-followup` Action input is
+   `true` (or `1`); the default is `false` (off). It is attempted only when
+   opted in, the verified manifest version is `X.Y.Z` >= `0.8.0`, `ax prove`
+   exited 0 or 1, a proof state was persisted, and the run accounting is not
+   broken. Otherwise `capsule-status` is `not-attempted` (or `unsupported`
+   before v0.8.0) and no capsule command is invoked. `capsule-summary.json`
+   records `optIn` (`true`/`false`).
 2. `AXIOM_ROOT=<bundle> AXIOM_STATE_DIR=<state> ax cert capsule-export
    --state-file <state-file> --out <diagnostic>/capsule --json` is run. The
    export re-executes the recorded replay harness once under the caller's
@@ -338,10 +347,15 @@ run:
    COMPLETE document carries exactly one assessment whose status/provenance are
    reflected verbatim. Failure produces `capsule-status=not-produced` and
    removes the capsule directory.
-4. When both PASS, `capsule-status=produced`, `capsule-path=capsule`,
-   `capsule-verdict`/`capsule-claim-status`/`capsule-provenance-status` expose
-   Core's fields verbatim, and the capsule directory is retained in the
-   diagnostic artifact.
+4. When both PASS, `capsule-status=produced`, `capsule-path=capsule`, and the
+   capsule directory is retained in the diagnostic artifact. The outputs
+   `capsule-verdict` (`verdict`), `capsule-integrity` (`capsuleIntegrity`),
+   `capsule-claim-status` (`claimStatus`), `capsule-assessment-completeness`
+   (`assessmentCompleteness`), `capsule-claim-assessments` (`claimAssessments`,
+   compact JSON), and `capsule-provenance-status` (`provenanceAnchorStatus`)
+   expose Core's validated fields verbatim. All of them are empty whenever
+   `capsule-status` is not `produced` (including when a verify FAIL document
+   arrives on a nonzero verify exit).
 
 Non-authority: neither an export verdict nor a verify verdict can change the
 Action's `verdict`, `exit-code`, or step/job outcome. The capsule-verify
@@ -351,19 +365,22 @@ path `provenanceAuthenticity`/`provenanceAnchorStatus` stay `UNKNOWN`
 (`anchor-missing`) and `claimStatus` stays `UNKNOWN`; the adapter never promotes
 them.
 
-**Official v0.8.0 bundle limitation (observed, not papered over).** The
-official v0.8.0 bundle carries `.axiom_root`, `config/spec/`,
+**Official v0.8.0 bundle limitation (observed, not papered over; repaired in
+v0.8.1).** The official v0.8.0 bundle carries `.axiom_root`, `config/spec/`,
 `config/runtime/`, `data/verification_scope.lock`, `data/baseline.json`, and
 `data/bug_attribution/`, but it does not carry
 `config/policy/merge_admission.json`, which v0.8.0 `capsule-export` requires
-for `policyScope` (contract D5). On the official bundle, export therefore fails
-closed with `policy file unreadable (config/policy/merge_admission.json)`
-(`axiom.cert-capsule-export.v1` verdict `FAIL`, exit 1). In addition the
-hosted runner provides no Nim/replay-dependency toolchain, and the CI fixtures
-have no replay-confirmed disproof. The CI assertions on v0.8.0 therefore expect
-`capsule-status=not-produced` with a valid export `FAIL` document and unchanged
-verdict/exit; `produced` is verified locally against the v0.8.0 binary with a
-root that resolves the policy bytes and the recorded replay dependencies.
+for `policyScope` (contract D5). On the official v0.8.0 bundle, export
+therefore fails closed with `policy file unreadable
+(config/policy/merge_admission.json)` (`axiom.cert-capsule-export.v1` verdict
+`FAIL`, exit 1). Official v0.8.1+ bundles carry that policy file unmodified
+(Core productization contract §1b amendment), so the policy requirement is met
+from the release assets alone. In addition a hosted runner provides no
+Nim/replay-dependency toolchain unless the caller provisions it, and the CI
+fixtures have no replay-confirmed disproof: with opt-in `true` the CI
+assertions expect `capsule-status=not-produced` with Core's refusal recorded
+verbatim and unchanged verdict/exit; `produced` is a local/operator outcome
+with a replay-confirmed disproof state and the recorded replay dependencies.
 
 **Core overlay blob pins (v0.7.2 behavior, confirmed by Core).** Before
 dispatch, Core verifies the blob pin of every presence-optional overlay whose
