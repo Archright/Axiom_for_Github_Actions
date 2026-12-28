@@ -24,6 +24,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/ci_capsule.sh"
 # shellcheck source=lib/ci_bundle.sh
 . "$SCRIPT_DIR/lib/ci_bundle.sh"
+# shellcheck source=lib/ci_runtime.sh
+. "$SCRIPT_DIR/lib/ci_runtime.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
@@ -321,17 +323,8 @@ if [ -n "$MANIFEST_EVIDENCE_VERIFIER_SHA" ]; then
     || fail "extracted evidence-verify sha256 does not match manifest evidenceVerifierSha256"
 fi
 
-( cd "$BUNDLE_ROOT" && "$AX_BIN" version ) > "$DIAG_DIR/ax-version.txt" 2>&1 || {
-  cat "$DIAG_DIR/ax-version.txt" >&2
-  fail "ax version failed after extraction (runtime prerequisites include libpcre3; see ax-version.txt)"
-}
-
-# --- 2b. Detect and verify the Core release runtime contract (P3) -------------
-# Releases whose manifest carries runtimeContractSha256 ship the P3/P1/P2
-# contract surface (axiom.runtime-contract.v1, execution-bound subject binding,
-# axiom.ci-result.v1). The runtime contract is digest-bound in the attested
-# manifest (which is itself bound to the attested tarball above).
 CONTRACT_MODE="legacy"
+RUNTIME_BOOTSTRAP_SUMMARY="$DIAG_DIR/runtime-bootstrap.json"
 if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
   CONTRACT_PATH="$BUNDLE_ROOT/config/runtime/axiom.runtime-contract.json"
   [ -f "$CONTRACT_PATH" ] \
@@ -341,6 +334,45 @@ if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
     || fail "extracted runtime contract sha256 does not match manifest runtimeContractSha256"
   cp "$CONTRACT_PATH" "$DIAG_DIR/axiom.runtime-contract.json"
 
+  # Manifest-driven runtime bootstrap (Core runtime contract consumption):
+  # only after the contract bytes are bound to the attested manifest do we
+  # read REQUIRED components, officialSource, and pinned sha256 assets. All
+  # provisioning is fail-closed; Core's own `ax version --preflight --json`
+  # remains the final READY authority below.
+  if ! runtime_bootstrap "$WORK_ROOT/runtime" "$CONTRACT_PATH" \
+       "linux-x86_64" "$DIAG_DIR"; then
+    # Do not fail the adapter here: the contract is a capability declaration,
+    # Core preflight is the authority that decides READY/NOT_READY. Record
+    # the bootstrap summary and let preflight run so its JSON carries the
+    # exact blockers (verdict=UNKNOWN on fail, never a fabricated verdict).
+    echo "::warning::Core runtime bootstrap could not provision every required component (see runtime-bootstrap.json)" >&2
+  fi
+  if [ -f "$WORK_ROOT/runtime/runtime-env.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$WORK_ROOT/runtime/runtime-env.sh"
+  fi
+  CONTRACT_MODE="ci-result"
+  SUBJECT_BINDING="execution-bound"
+else
+  jq -n '{
+    schemaVersion: "axiom.github.runtime-bootstrap.v1",
+    status: "not-applicable",
+    detail: "release manifest carries no runtimeContractSha256 (legacy mode)",
+    contractSha256: "",
+    provisionedCount: 0,
+    componentCount: 0,
+    runtimeDir: "",
+    components: []
+  }' > "$RUNTIME_BOOTSTRAP_SUMMARY"
+fi
+
+( cd "$BUNDLE_ROOT" && "$AX_BIN" version ) > "$DIAG_DIR/ax-version.txt" 2>&1 || {
+  cat "$DIAG_DIR/ax-version.txt" >&2
+  fail "ax version failed after extraction (runtime prerequisites include libpcre3; see ax-version.txt)"
+}
+
+# --- 2b. Verify Core's runtime contract preflight (P3) ------------------------
+if [ "$CONTRACT_MODE" = "ci-result" ]; then
   set +e
   (
     cd "$BUNDLE_ROOT"
@@ -354,8 +386,6 @@ if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
     fi
     fail "ax version --preflight did not report READY for linux-x86_64 on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json)"
   fi
-  CONTRACT_MODE="ci-result"
-  SUBJECT_BINDING="execution-bound"
 fi
 
 # --- 3. Run ax against the workspace as an external subject ------------------
@@ -610,6 +640,7 @@ jq -n \
   --argjson state_persisted "$STATE_PRESENT" \
   --arg evidence_verifier_sha256 "$MANIFEST_EVIDENCE_VERIFIER_SHA" \
   --arg verifier_build_id "$MANIFEST_VERIFIER_BUILD_ID" \
+  --slurpfile runtime_bootstrap "$RUNTIME_BOOTSTRAP_SUMMARY" \
   --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
   --slurpfile capsule_summary "$CAPSULE_SUMMARY" \
   --slurpfile bundle_summary "$BUNDLE_SUMMARY" \
@@ -642,6 +673,7 @@ jq -n \
       canonicalCiResultValid: $ci_result_valid
     },
     statePersisted: $state_persisted,
+    runtimeBootstrap: ($runtime_bootstrap[0] // null),
     diagnostics: ($diagnostics_summary[0] // null),
     capsule: ($capsule_summary[0] // null),
     bundle: ($bundle_summary[0] // null)
@@ -665,6 +697,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       echo "| verdict (exit projection) | \`$VERDICT\` |"
     fi
     echo "| proof state persisted | \`$STATE_PRESENT\` |"
+    if [ -f "$RUNTIME_BOOTSTRAP_SUMMARY" ]; then
+      echo "| runtime bootstrap | \`$(jq -r '.status' "$RUNTIME_BOOTSTRAP_SUMMARY")\` (\`$(jq -r '.provisionedCount' "$RUNTIME_BOOTSTRAP_SUMMARY")\`/$(jq -r '.componentCount' "$RUNTIME_BOOTSTRAP_SUMMARY") provisioned; manifest-driven, Core preflight authoritative) |"
+    fi
     if [ "$DIAGNOSTICS_PRESENT" = "true" ] && [ "$DIAGNOSTICS_VALID" = "true" ]; then
       echo "| Core diagnostics | \`$(jq -r '.annotationCount' "$DIAGNOSTICS_SUMMARY")\` annotation(s) emitted, \`$(jq -r '.omittedCount' "$DIAGNOSTICS_SUMMARY")\` omitted (cap) |"
     elif [ "$DIAGNOSTICS_PRESENT" = "true" ]; then

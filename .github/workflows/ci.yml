@@ -53,10 +53,10 @@ jobs:
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
             scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
-            scripts/lib/ci_bundle.sh \
+            scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
             tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
             tests/test_ci_contract.sh tests/test_ci_capsule.sh \
-            tests/test_ci_bundle.sh scripts/validate.sh
+            tests/test_ci_bundle.sh tests/test_ci_runtime.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -67,11 +67,13 @@ jobs:
           bash -n scripts/lib/ci_diagnostics.sh
           bash -n scripts/lib/ci_capsule.sh
           bash -n scripts/lib/ci_bundle.sh
+          bash -n scripts/lib/ci_runtime.sh
           bash -n tests/test_exit_projection.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
           bash -n tests/test_ci_capsule.sh
           bash -n tests/test_ci_bundle.sh
+          bash -n tests/test_ci_runtime.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
@@ -82,6 +84,7 @@ jobs:
           bash tests/test_ci_contract.sh
           bash tests/test_ci_capsule.sh
           bash tests/test_ci_bundle.sh
+          bash tests/test_ci_runtime.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -136,24 +139,6 @@ jobs:
               json.dump(doc, f, indent=2)
               f.write("\n")
           PY
-
-      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
-        run: |
-          set -euo pipefail
-          # Core's documented runtime includes libpcre3 (runtime dlopen
-          # dependency). The Action does not provision a runtime; this smoke
-          # job installs the missing packages on the hosted runner image.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpcre3
-          # The runtime contract (P3, v0.7.2+) makes z3 4.13.3 REQUIRED and
-          # `ax version --preflight --json` fails closed without it. Pin the
-          # official release binary by checksum (same asset/checksum Core CI uses).
-          curl -fsSL --retry 3 -o /tmp/z3.zip \
-            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
-          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
-          unzip -q -o /tmp/z3.zip -d /tmp/z3
-          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
-          z3 --version
 
       - name: Run Axiom composite action
         id: run-axiom
@@ -351,20 +336,6 @@ jobs:
               json.dump(doc, f, indent=2)
               f.write("\n")
           PY
-
-      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpcre3
-          # Core's documented runtime includes Z3 4.13.3. Pin the official
-          # release binary by checksum (same asset/checksum Core CI uses).
-          curl -fsSL --retry 3 -o /tmp/z3.zip \
-            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
-          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
-          unzip -q -o /tmp/z3.zip -d /tmp/z3
-          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
-          z3 --version
 
       - name: Run Axiom composite action on the real subject
         id: run-axiom

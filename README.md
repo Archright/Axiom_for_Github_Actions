@@ -305,13 +305,40 @@ The Action never rewrites the proposals document.
 
 ## Runtime prerequisites
 
-The Action verifies and runs the official `ax` bundle; it does not provision a
-runtime. Callers need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and
-`libpcre3`. For lanes that execute proofs, the Core-documented toolchain
-(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also required;
-on releases carrying the CI contract, `ax version --preflight --json` enforces
-the Core runtime contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3,
-`git`, `libpcre3`) before `ax prove` runs (see
+The Action verifies and runs the official `ax` bundle. For releases whose
+manifest carries `runtimeContractSha256`, the adapter reads the verified Core
+runtime contract (`config/runtime/axiom.runtime-contract.json`) and provisions
+the REQUIRED components from Core's own manifest (`officialSource` and pinned
+`sha256` assets; no adapter-side version table):
+
+- `z3`: the pinned archive is downloaded, digest-checked, extracted under
+  `$RUNNER_TEMP/axiom-integration/runtime`, and exported as `AXIOM_Z3_PATH`.
+- `libpcre3`: when absent from the runner, the pinned package is downloaded,
+  digest-checked, staged (not extracted onto `/`, avoiding the merged-usr
+  symlink hazard), copied into `/usr/lib/x86_64-linux-gnu`, and `ldconfig` is
+  refreshed. This is a host library-directory change and requires root or
+  passwordless `sudo`; without that privilege the adapter records the honest
+  refusal (`runtime-bootstrap.json` `status=blocked`) and proceeds to Core
+  preflight, which fails closed with its own blocker.
+- `git`: presence check only; not provisioned.
+- `CONDITIONAL` components (`nim`, `lean`): not provisioned in this slice and
+  recorded as `skipped`; the adapter does not derive lanes for them.
+
+Provisioning is fail-closed on an unknown contract schema, unsupported
+platform, missing pinned digest, download failure, or digest mismatch. The
+subject working tree is never touched. Core's
+`ax version --preflight --json` remains the final READY authority; the
+adapter never decides readiness from its own provisioning. The summary is
+written to `runtime-bootstrap.json` in the diagnostic artifact
+(`diagnostic.json.runtimeBootstrap`).
+
+Legacy releases (no `runtimeContractSha256`) have no runtime contract; callers
+still need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and `libpcre3` on
+the runner. For lanes that execute proofs, the Core-documented toolchain
+(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also
+required. On releases carrying the CI contract, `ax version --preflight --json`
+enforces the Core runtime contract (REQUIRED components on `linux-x86_64`:
+`z3` 4.13.3, `git`, `libpcre3`) before `ax prove` runs (see
 `docs/integration-contract.md` §4–§5).
 
 ## What this Action does not do
@@ -339,7 +366,9 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   subject verdict.
 - It does **not** provision the replay toolchain or dependency roots that
   `ax cert capsule-export` re-execution needs; export fails closed without
-  them.
+  them. Runtime bootstrap covers only the `REQUIRED` components declared in
+  the verified Core runtime contract (z3, libpcre3, git presence); `nim` and
+  `lean` are not provisioned.
 - It does **not** run `evidence-verify --kernel` or the full profile, and does
   not supply external GitHub observations for the `provenance` or
   `mergeAuthority` legs; the follow-up uses `--profile core` and never promotes
@@ -358,11 +387,13 @@ scripts/lib/ci_contract.sh
 scripts/lib/ci_diagnostics.sh
 scripts/lib/ci_capsule.sh
 scripts/lib/ci_bundle.sh
+scripts/lib/ci_runtime.sh
 tests/test_exit_projection.sh
 tests/test_ci_diagnostics.sh
 tests/test_ci_contract.sh
 tests/test_ci_capsule.sh
 tests/test_ci_bundle.sh
+tests/test_ci_runtime.sh
 tests/fixtures/
 .github/workflows/ci.yml
 .github/workflows/pinned-consumer.yml

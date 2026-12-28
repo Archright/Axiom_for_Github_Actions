@@ -1,0 +1,101 @@
+{
+  "schemaVersion": "axiom.runtime-contract.v1",
+  "axiomVersion": "0.9.1",
+  "product": "axiom",
+  "supportedPlatforms": ["linux-x86_64"],
+  "contractDocument": "docs/spec/runtime_contract.md",
+  "provenance": {
+    "sourceRepository": "Archright/Axiom",
+    "note": "test fixture derived from the official v0.9.1 bundle contract"
+  },
+  "components": [
+    {
+      "name": "z3",
+      "requirement": "REQUIRED",
+      "requiredFor": ["prove", "claim-v2-evaluation"],
+      "expectedVersion": "4.13.3",
+      "versionMatch": "output-contains",
+      "probe": "z3 --version (resolved from AXIOM_Z3_PATH, $HOME/.local/bin/z3, then PATH)",
+      "officialSource": "https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3",
+      "sha256": [
+        {
+          "asset": "z3-4.13.3-x64-glibc-2.35.zip",
+          "digest": "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f"
+        }
+      ],
+      "failureReason": "z3 4.13.3 is missing"
+    },
+    {
+      "name": "git",
+      "requirement": "REQUIRED",
+      "requiredFor": ["subject-binding", "run-subject"],
+      "expectedVersion": "",
+      "versionMatch": "presence",
+      "probe": "git --version",
+      "officialSource": "https://git-scm.com/downloads",
+      "sha256": [],
+      "failureReason": "git is missing"
+    },
+    {
+      "name": "libpcre3",
+      "requirement": "REQUIRED",
+      "requiredFor": ["ax-runtime"],
+      "expectedVersion": "2:8.39-15build1",
+      "versionMatch": "ldconfig-presence",
+      "probe": "ldconfig -p output contains libpcre.so.3",
+      "officialSource": "https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb",
+      "sha256": [
+        {
+          "asset": "libpcre3_8.39-15build1_amd64.deb",
+          "digest": "62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43"
+        }
+      ],
+      "failureReason": "libpcre.so.3 is missing"
+    },
+    {
+      "name": "nim",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["counterexample-replay", "claim-v2-replay"],
+      "condition": "replay harness lanes only",
+      "expectedVersion": "2.2.10",
+      "versionMatch": "output-contains",
+      "probe": "nim --version",
+      "officialSource": "https://github.com/nim-lang/nightlies/releases/tag/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef",
+      "sha256": [
+        {
+          "asset": "nim-2.2.10-linux_x64.tar.xz (pinned GitHub release archive)",
+          "digest": "0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211"
+        }
+      ],
+      "failureReason": "nim 2.2.10 is missing"
+    },
+    {
+      "name": "lean",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["lean-kernel-verify", "claim-v2-replay"],
+      "condition": "Lean kernel/replay lanes only",
+      "expectedVersion": "4.33.0",
+      "versionMatch": "output-contains",
+      "probe": "lake --version or lean --version",
+      "officialSource": "https://github.com/leanprover/lean4/releases/tag/v4.33.0",
+      "sha256": [
+        {
+          "asset": "elan-x86_64-unknown-linux-gnu.tar.gz (v4.5.0 installer)",
+          "digest": "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4"
+        }
+      ],
+      "failureReason": "lean 4.33.0 is missing"
+    },
+    {
+      "name": "jq",
+      "requirement": "NOT_REQUIRED",
+      "requiredFor": [],
+      "expectedVersion": "1.7.1",
+      "versionMatch": "not-required",
+      "probe": "not probed",
+      "officialSource": "https://github.com/jqlang/jq/releases/tag/jq-1.7.1",
+      "sha256": [],
+      "failureReason": "never required"
+    }
+  ]
+}
