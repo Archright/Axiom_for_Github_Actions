@@ -337,20 +337,6 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpcre3
-          # Core's documented runtime includes Z3 4.13.3. Pin the official
-          # release binary by checksum (same asset/checksum Core CI uses).
-          curl -fsSL --retry 3 -o /tmp/z3.zip \
-            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
-          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
-          unzip -q -o /tmp/z3.zip -d /tmp/z3
-          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
-          z3 --version
-
       - name: Run Axiom composite action on the real subject
         id: run-axiom
         uses: ./
