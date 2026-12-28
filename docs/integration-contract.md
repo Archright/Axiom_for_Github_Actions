@@ -234,7 +234,19 @@ Activated only when the verified release manifest carries a 64-hex
 
 1. Requires `config/runtime/axiom.runtime-contract.json` in the bundle and
    verifies its SHA-256 equals `manifest.runtimeContractSha256`.
-2. Runs `AXIOM_ROOT=<bundle> ax version --preflight --json` (no lanes) and
+2. Runs manifest-driven runtime bootstrap (`scripts/lib/ci_runtime.sh`,
+   `runtime_bootstrap`) after the contract digest is bound: reads only
+   `REQUIRED` components, derives download URLs from `officialSource` and
+   pinned `sha256` assets (no adapter-side version table), provisions `z3`
+   (temp extraction + `AXIOM_Z3_PATH`) and `libpcre3` (only when absent; the
+   pinned `.deb` is staged and copied into `/usr/lib/x86_64-linux-gnu` +
+   `ldconfig`, which changes the host library directory and needs root or
+   passwordless `sudo`), checks `git` presence, and records `CONDITIONAL`
+   components as `skipped`. Fail-closed on unknown schema, unsupported
+   platform, missing digest, download failure, or digest mismatch; writes
+   `runtime-bootstrap.json` (`diagnostic.json.runtimeBootstrap`). The subject
+   tree is never touched. It does not decide readiness.
+3. Runs `AXIOM_ROOT=<bundle> ax version --preflight --json` (no lanes) and
    validates `axiom.runtime-preflight.v1`: schema id, `producer.name == "ax"`,
    `producer.axiomVersion == <tag version>`, `contract.schemaVersion ==
    "axiom.runtime-contract.v1"`, `contract.axiomVersion`, `platform.id ==
@@ -242,7 +254,7 @@ Activated only when the verified release manifest carries a 64-hex
    `ok == true`, empty `lanes`/`blockers`, and array `components`. A non-zero
    preflight exit or any validation failure fails closed before `ax prove`
    (`exit-code` empty, `verdict=UNKNOWN`).
-3. Runs
+4. Runs
    `AXIOM_STATE_DIR=<state> AXIOM_SUBJECT_REPOSITORY=<slug> ax prove --proposals <copy> --project <subject> --subject-binding execution-bound --fresh`.
    Core measures the checkout identity (worktree root, clean tracked tree,
    HEAD commit, tree, normalized `origin` remote) and accepts a declared
@@ -252,7 +264,7 @@ Activated only when the verified release manifest carries a 64-hex
    Core refusals (e.g. `SUBJECT_MISMATCH`, dirty worktree, blob-pin mismatch)
    are exit 3 and are projected mechanically as `INVALID_INPUT` with no
    canonical CI result.
-4. Only when `ax prove` exits 0 or 1 and proof state was persisted, runs
+5. Only when `ax prove` exits 0 or 1 and proof state was persisted, runs
    `AXIOM_ROOT=<bundle> ax report --ci-result --state-file <state>
    --subject-root <subject>`. Consumes stdout only when exit is 0/1 and
    that `axiom.ci-result.v1` validation passes (see the bullet list below):
@@ -525,9 +537,13 @@ stays inert for ticket-wait and passes.
   non-authority follow-up. No capsule output and no bundle output is a subject
   verdict.
 - No VKD claim about the subject.
-- No capsule toolchain provisioning: the Action never installs Nim, Lean/Z3,
-  or replay dependency roots; `capsule-export` re-executes the recorded replay
-  harness and fails closed when the caller environment lacks them (§1.6.2).
+- No capsule toolchain provisioning: the Action never installs Nim, Lean/Z3
+  for capsule/kernel lanes, or replay dependency roots; `capsule-export`
+  re-executes the recorded replay harness and fails closed when the caller
+  environment lacks them (§1.6.2). The manifest-driven runtime bootstrap
+  provisions only the `REQUIRED` components of the verified Core runtime
+  contract (`z3`, `libpcre3` when absent, `git` presence); `CONDITIONAL`
+  components (`nim`, `lean`) are recorded as `skipped` and never installed.
 - No `evidence-verify --kernel` / full-profile verification from the Action:
   the bundle follow-up uses `--profile core` (bundle-only legs). Kernel
   re-execution (`--kernel`) requires the pinned Lean/Z3 toolchain and the
@@ -565,13 +581,18 @@ stays inert for ticket-wait and passes.
 - Subject git object format: Axiom propositions schema v2 requires a 40-hex
   SHA-1 `subject.commit`. A SHA-256 subject checkout (64-hex HEAD) is rejected
   fail-closed by the adapter.
-- Runtime: `libpcre3` (and, for full prove lanes, the Core-documented Nim/Z3/Lean
-  toolchain) is a runner prerequisite, not provisioned by the Action. The hosted
-  `ubuntu-24.04` image does not include `libpcre3` by default; callers must
-  install it. On `ci-result` releases, `ax version --preflight --json` is the
+- Runtime: `libpcre3` and (for `ci-result` releases) the manifest-pinned `z3`
+  are provisioned by the adapter from the verified Core runtime contract
+  (`z3` extracted into `$RUNNER_TEMP` with `AXIOM_Z3_PATH`; `libpcre3` copied
+  into `/usr/lib/x86_64-linux-gnu` when absent, requiring root or passwordless
+  `sudo`). Hosted `ubuntu-24.04` images lack `libpcre3` by default; the
+  adapter's libpcre3 materialization changes the host library directory and
+  fails closed without privilege. For full prove lanes the Core-documented
+  Nim/Lean toolchain remains a runner prerequisite, not provisioned by the
+  Action. On `ci-result` releases, `ax version --preflight --json` is the
   authority: it evaluates Core's runtime contract manifest and must report
   `READY` for `linux-x86_64` (REQUIRED: `z3` 4.13.3, `git`, `libpcre3`; `nim`
-  and `lean` are CONDITIONAL and selected only by requested lanes; `jq` is
+  and `lean` are CONDITIONAL and not selected by the adapter; `jq` is
   `NOT_REQUIRED`).
 - Repository protection: this repository's `main` branch and `v*` tags are
   protected by active rulesets (`main-branch-protection`,
