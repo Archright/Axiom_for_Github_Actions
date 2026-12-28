@@ -85,7 +85,7 @@ DIAG_BAD="$TMP/diag_bad"
 RUNTIME_BAD="$TMP/runtime_bad"
 mkdir -p "$DIAG_BAD" "$RUNTIME_BAD"
 expect_fail "invalid runtime contract fails closed" \
-  runtime_bootstrap "$TMP/bundle" "$TMP/bad_schema.json" "$RUNTIME_BAD" "$DIAG_BAD" linux-x86_64
+  runtime_bootstrap "$RUNTIME_BAD" "$TMP/bad_schema.json" linux-x86_64 "$DIAG_BAD"
 expect_eq "invalid contract summary status refused" \
   "$(jq -r '.status' "$DIAG_BAD/runtime-bootstrap.json")" "refused"
 
@@ -94,7 +94,7 @@ DIAG_PLAT="$TMP/diag_plat"
 RUNTIME_PLAT="$TMP/runtime_plat"
 mkdir -p "$DIAG_PLAT" "$RUNTIME_PLAT"
 expect_fail "unsupported platform fails closed" \
-  runtime_bootstrap "$TMP/bundle" "$CONTRACT" "$RUNTIME_PLAT" "$DIAG_PLAT" linux-aarch64
+  runtime_bootstrap "$RUNTIME_PLAT" "$CONTRACT" linux-aarch64 "$DIAG_PLAT"
 expect_eq "unsupported platform summary status refused" \
   "$(jq -r '.status' "$DIAG_PLAT/runtime-bootstrap.json")" "refused"
 
@@ -163,7 +163,7 @@ export FAKE_CURL_LOG="$TMP/curl.log"
 export FAKE_CURL_SOURCE="$Z3_SRC"
 export FAKE_Z3_BIN
 export FAKE_LDPCRE_PRESENT=1
-if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$TMP/bundle" "$TMP/contract_z3.json" "$RUNTIME_OK" "$DIAG_OK" linux-x86_64 >/dev/null 2>&1; then
+if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$RUNTIME_OK" "$TMP/contract_z3.json" linux-x86_64 "$DIAG_OK" >/dev/null 2>&1; then
   ok "manifest-driven z3 bootstrap succeeds with pinned digest"
 else
   bad "manifest-driven z3 bootstrap succeeds with pinned digest"
@@ -187,7 +187,7 @@ jq '(.components[] | select(.name=="z3") | .sha256[0].digest) = "000000000000000
 DIAG_SHA="$TMP/diag_sha"
 RUNTIME_SHA="$TMP/runtime_sha"
 mkdir -p "$DIAG_SHA" "$RUNTIME_SHA"
-if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$TMP/bundle" "$TMP/contract_badsha.json" "$RUNTIME_SHA" "$DIAG_SHA" linux-x86_64 >/dev/null 2>&1; then
+if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$RUNTIME_SHA" "$TMP/contract_badsha.json" linux-x86_64 "$DIAG_SHA" >/dev/null 2>&1; then
   bad "corrupted download (sha mismatch) fails closed"
 else
   ok "corrupted download (sha mismatch) fails closed"
@@ -202,7 +202,7 @@ jq '(.components[] | select(.name=="z3") | .sha256) = []' "$CONTRACT" > "$TMP/co
 DIAG_NOSHA="$TMP/diag_nosha"
 RUNTIME_NOSHA="$TMP/runtime_nosha"
 mkdir -p "$DIAG_NOSHA" "$RUNTIME_NOSHA"
-if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$TMP/bundle" "$TMP/contract_nosha.json" "$RUNTIME_NOSHA" "$DIAG_NOSHA" linux-x86_64 >/dev/null 2>&1; then
+if PATH="$FAKE_BIN:$PATH" runtime_bootstrap "$RUNTIME_NOSHA" "$TMP/contract_nosha.json" linux-x86_64 "$DIAG_NOSHA" >/dev/null 2>&1; then
   bad "missing pinned sha fails closed"
 else
   ok "missing pinned sha fails closed"

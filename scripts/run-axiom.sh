@@ -339,8 +339,8 @@ if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
   # read REQUIRED components, officialSource, and pinned sha256 assets. All
   # provisioning is fail-closed; Core's own `ax version --preflight --json`
   # remains the final READY authority below.
-  if ! runtime_bootstrap "$BUNDLE_ROOT" "$CONTRACT_PATH" "$WORK_ROOT/runtime" \
-       "$DIAG_DIR" "linux-x86_64"; then
+  if ! runtime_bootstrap "$WORK_ROOT/runtime" "$CONTRACT_PATH" \
+       "linux-x86_64" "$DIAG_DIR"; then
     # Do not fail the adapter here: the contract is a capability declaration,
     # Core preflight is the authority that decides READY/NOT_READY. Record
     # the bootstrap summary and let preflight run so its JSON carries the

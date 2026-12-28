@@ -120,7 +120,8 @@ runtime_contract_asset_name() {
   printf '%s\n' "$name"
 }
 
-# runtime_bootstrap <bundle-root> <contract-json> <runtime-dir> <diag-dir> <platform-id>
+# runtime_bootstrap <runtime-dir> <contract-json> <platform-id>
+#                              <diag-dir>
 # Provisions the REQUIRED runtime components from the verified Core contract
 # into <runtime-dir> (and, for libpcre3 only when absent on the host, the
 # system library directory) and writes:
@@ -131,8 +132,8 @@ runtime_contract_asset_name() {
 # already present; nonzero on any fail-closed error (the caller surfaces the
 # summary and lets Core preflight decide). Never touches the subject tree.
 runtime_bootstrap() {
-  local bundle_root="${1:-}" contract_file="${2:-}" runtime_dir="${3:-}"
-  local diag_dir="${4:-}" platform_id="${5:-linux-x86_64}"
+  local runtime_dir="${1:-}" contract_file="${2:-}"
+  local platform_id="${3:-linux-x86_64}" diag_dir="${4:-}"
   local summary="$diag_dir/runtime-bootstrap.json"
   local env_file="$runtime_dir/runtime-env.sh"
   local status="ok" detail="" component_count=0 provisioned_count=0
@@ -328,7 +329,7 @@ runtime_bootstrap() {
         fi
         ;;
       z3)
-        local z3_url z3_asset z3_archive z3_extract z3_bin
+        local z3_url z3_asset z3_extract z3_bin
         if [ "$version_match" != "output-contains" ]; then
           jq -cn --arg name "$name" --arg req "$requirement" \
             '{name:$name, requirement:$req, action:"blocked", reason:"z3 has unsupported versionMatch"}' \
