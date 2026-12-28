@@ -23,7 +23,7 @@ The repository contains:
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
-  caller can pin this Action by its full commit SHA (running official `v0.9.0`
+  caller can pin this Action by its full commit SHA (running official `v0.9.1`
   in `ci-result` mode with the P6 diagnostics summary, the P4 A2 capsule
   follow-up summary, and the P4 B3 evidence-bundle follow-up summary asserted).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
@@ -44,7 +44,14 @@ immutable release assets alone; official **v0.9.0** ships the standalone
 `evidence-verify` binary in the release bundle (`manifest.evidenceVerifierSha256`,
 optional `manifest.verifierBuildId`) and Core's canonical admission export
 transition (`evidence-verify export --canonical-export`, `--profile core|full`,
-`--require-leg`), consumed as an opt-in non-authority follow-up.
+`--require-leg`), consumed as an opt-in non-authority follow-up; official **v0.9.1**
+carries the six policy digest inputs `evidence-verify export` hashes
+(`config/decision_binding.waiver.json`, `config/policy/epoch_manifest.json`,
+`config/policy/landing_required_gateway_tests.json`,
+`config/policy/merge_admission.json`, `config/trusted_checker_closure.json`,
+`config/trusted_writer_set.json`) in the release bundle, so export works from
+the immutable release assets alone (v0.9.0 carried only
+`config/policy/merge_admission.json`).
 `v0.7.1` and earlier stay on the legacy path. Callers
 should pin the Action by its full commit SHA, for example
 `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
@@ -278,7 +285,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
         with:
-          axiom-release-tag: v0.9.0
+          axiom-release-tag: v0.9.1
           proposals-path: .github/axiom/proposals.json
           subject-path: .
           artifact-name: axiom-diagnostic
@@ -325,7 +332,8 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   `execution-bound` contract Core measures the checkout and records the
   declared claim separately, accepting an exact or ancestor declared commit.
 - It does **not** claim Evidence Bundle v2 support on releases before
-  `v0.9.0`; official `v0.9.0` ships the standalone `evidence-verify` binary and
+  `v0.9.0`; official `v0.9.0` ships the standalone `evidence-verify` binary (and v0.9.1
+  adds the export policy digest inputs to the bundle) and
   the adapter consumes the canonical-export bundle chain as an opt-in
   non-authority follow-up. Neither a capsule result nor a bundle result is a
   subject verdict.

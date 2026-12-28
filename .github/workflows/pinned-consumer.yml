@@ -86,7 +86,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@15f23ec4f274c8024283c1991067270849d3c4a513b66550a2e8553c320540b7
         continue-on-error: true
         with:
-          axiom-release-tag: v0.9.0
+          axiom-release-tag: v0.9.1
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
@@ -160,8 +160,8 @@ jobs:
             test "$DIAG_OMITTED" = "0"
             # P4 A2 optional evidence capsule (opt-in true, non-authority):
             # the pinned action (opt-in consumer) must emit the capsule summary
-            # and report the honest `not-produced` outcome on official v0.9.0,
-            # with verdict/exit above unchanged. The official v0.9.0 bundle
+            # and report the honest `not-produced` outcome on official v0.9.1,
+            # with verdict/exit above unchanged. The official v0.9.1 bundle
             # carries the capsule policy bytes, so the refusal is about replay
             # evidence (the smoke fixture has no replay-confirmed disproof and
             # the hosted runner provisions no Nim replay toolchain); every
@@ -184,13 +184,13 @@ jobs:
             # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
             # non-authority. The pinned action (P4 B3 consumer) must emit the
             # bundle summary and report the honest `not-produced` outcome on
-            # official v0.9.0: the smoke fixture has no sealed canonicalEvidence
+            # official v0.9.1: the smoke fixture has no sealed canonicalEvidence
             # rows, so the canonical export is not attempted and the verify
             # step never runs. Every bundle output stays empty and verdict/exit
             # above remain unchanged.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "40bd1e5f28743247a9e273a4f261d76b30ca415e067480b5b4f8c18be1862430"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "201cb4de549b27007edb030d1c032b6c2948d6ff9dea9897a5a169a0c12fb0e5"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"

@@ -226,7 +226,11 @@ opt-in, non-authority follow-up:
   and is never mapped into `runOutcome.verdict`. `--profile core` leaves
   `kernel`, `provenance`, and `mergeAuthority` `NOT_CHECKED`; the adapter never
   promotes them and does not run `--kernel` or call the checks/ruleset APIs.
-- CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.0` and asserts
+- Official `v0.9.1` adds the six policy digest inputs `evidence-verify export`
+  hashes into `manifest.policy.policyDigest` (v0.9.0 carried only
+  `config/policy/merge_admission.json`, so export failed closed on the
+  immutable release assets).
+- CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.1` and asserts
   the bundle follow-up summary with verdict/exit unchanged.
 
 ## Follow-up
