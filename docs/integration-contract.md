@@ -392,7 +392,12 @@ them.
 `v0.9.0` ships the standalone `evidence-verify` binary in the release bundle
 (root `evidence-verify`, digest-bound by `manifest.evidenceVerifierSha256` and
 optional `manifest.verifierBuildId`) and lands Core's canonical admission
-export transition (`evidence-verify export --canonical-export <dir>` consumes
+export transition; official `v0.9.1` adds the six policy digest inputs that
+`evidence-verify export` hashes into `manifest.policy.policyDigest`
+(`config/decision_binding.waiver.json`, `config/policy/epoch_manifest.json`,
+`config/policy/landing_required_gateway_tests.json`,
+`config/policy/merge_admission.json`, `config/trusted_checker_closure.json`,
+`config/trusted_writer_set.json`). (`evidence-verify export --canonical-export <dir>` consumes
 the `ax cert export` set; `evidence-verify verify` gains required-leg
 enforcement). The adapter consumes this surface as an opt-in, non-authority
 follow-up after an in-contract prove run:
@@ -510,7 +515,7 @@ stays inert for ticket-wait and passes.
   resolves, guesses, or re-derives a location, and does not call the Checks
   API.
 - ~~No Evidence Bundle v2 / `evidence-verify` / portable certificate~~ —
-  **superseded in v0.9.0** for the standalone evidence verifier distribution
+  **superseded in v0.9.0/v0.9.1** for the standalone evidence verifier distribution
   (§1.6.3). v0.8.0 shipped the evidence-capsule CLI surfaces
   (`ax cert capsule-export`, `ax cert capsule-verify --json`,
   `axiom.cert-capsule-verify.v1`) for one `replay_observation` claim on the
@@ -583,7 +588,7 @@ stays inert for ticket-wait and passes.
 | P1 | Official execution-bound subject binding | **Released in v0.7.2** (`ax prove --subject-binding execution-bound`: measured checkout identity, exact/ancestor claim relation, fail-closed `SUBJECT_MISMATCH`/`SUBJECT_BINDING_*`); consumed by this adapter in `ci-result` mode. v0.7.1 still rejects `--subject-binding` (unknown option, exit 3). |
 | P2 | Canonical external-subject CI result | **Released in v0.7.2** (`ax report --ci-result`, `axiom.ci-result.v1`, closed option set, exit 3 lookup failures, exit 0/1 result documents); consumed verbatim by this adapter in `ci-result` mode. v0.7.1 has no `--ci-result`. |
 | P3 | Official runtime contract and preflight | **Released in v0.7.2** (`axiom.runtime-contract.v1`, `ax version --preflight [--json]`, bundle `config/runtime/axiom.runtime-contract.json` digest-bound by `manifest.runtimeContractSha256`); consumed by this adapter in `ci-result` mode. v0.7.1 ignores `--preflight` (legacy `ax version` output), so the adapter gates the new mode on the manifest field, not on the flag. |
-| P4 | Evidence Bundle v2 / replay distribution | **A1 released in v0.8.0; B2 released in v0.9.0**: `ax cert capsule-export` / `ax cert capsule-verify --json` (`axiom.cert-capsule-verify.v1`) ship in official `v0.8.0` for one `replay_observation` claim and are consumed as an opt-in non-authority follow-up (§1.6.2). Official `v0.9.0` ships the standalone `evidence-verify` binary in the bundle (`manifest.evidenceVerifierSha256`, optional `verifierBuildId`), canonical export consumption (`--canonical-export`), and required-leg profiles; consumed as an opt-in non-authority follow-up (§1.6.3). The official v0.8.0 bundle does not carry the policy bytes `capsule-export` requires (repaired in v0.8.1). |
+| P4 | Evidence Bundle v2 / replay distribution | **A1 released in v0.8.0; B2 released in v0.9.0**: `ax cert capsule-export` / `ax cert capsule-verify --json` (`axiom.cert-capsule-verify.v1`) ship in official `v0.8.0` for one `replay_observation` claim and are consumed as an opt-in non-authority follow-up (§1.6.2). Official `v0.9.0` ships the standalone `evidence-verify` binary in the bundle (`manifest.evidenceVerifierSha256`, optional `verifierBuildId`), canonical export consumption (`--canonical-export`), and required-leg profiles; official `v0.9.1` carries the six policy digest inputs `evidence-verify export` hashes (v0.9.0 carried only `config/policy/merge_admission.json`, so export failed closed on the immutable assets); consumed as an opt-in non-authority follow-up (§1.6.3). The official v0.8.0 bundle does not carry the policy bytes `capsule-export` requires (repaired in v0.8.1). |
 | P5 | Public stable JSON schema / minimum fields | **Released in v0.7.2**: `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, contract tests. |
 | P6 | Source location / annotation fields | **Released in v0.7.3**: optional additive `diagnostics` block (`axiom.ci-diagnostics.v1`, Core contract §3.8) with Core-resolved unit locations bound to the measured module blob digest; rendered by this adapter as non-authority GitHub workflow annotations (§1.6.1). v0.7.2 and earlier omit the block. |
 

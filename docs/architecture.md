@@ -41,7 +41,7 @@ contract and project its results onto external platforms.
 │      consume runOutcome.verdict verbatim;            │  │
 │      optional v0.8.0+ capsule-export/-verify (non-   │  │
 │      authority)                                      │◄─┘
-│      optional v0.9.0+ canonical export -> evidence   │  │
+│      optional v0.9.0+ (full chain v0.9.1+) export ->  │  │
 │      bundle -> evidence-verify verify (non-auth.)    │◄─┘
 │  - persist diagnostic bundle                         │
 └──────────────┬───────────────────────────────────────┘
@@ -312,7 +312,7 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    canonical external-subject CI result (P2), runtime contract/preflight (P3),
    public schema (P5). **Released in official `v0.7.2`** and **consumed by this
    adapter** in `ci-result` mode (manifest `runtimeContractSha256` gate). CI
-   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.0` and exercises the
+   (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.1` and exercises the
    canonical `axiom.ci-result.v1` path end to end. `v0.7.3` adds the optional
    P6 diagnostics surface (Core-resolved unit locations rendered as
    non-authority GitHub workflow annotations; see
@@ -324,7 +324,10 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    binary in the release bundle and Core's canonical admission export transition
    (`evidence-verify export --canonical-export`, `--profile core|full`,
    `--require-leg`), consumed as an opt-in non-authority follow-up
-   (`docs/integration-contract.md` §1.6.3).
+   (`docs/integration-contract.md` §1.6.3); official v0.9.1 adds the six
+   policy digest inputs `evidence-verify export` hashes to the release bundle
+   (v0.9.0 carried only `config/policy/merge_admission.json`, so export failed
+   closed on the immutable assets).
 3. **Minimal vertical slice**: run the pinned release in CI against a real
    subject with an accepted proposition document. **Done** (CI `smoke` job and
    `.github/workflows/pinned-consumer.yml` pinning this Action by 64-hex commit).
@@ -354,6 +357,7 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
    requires, so export fails closed on the official bundle (v0.8.1+ bundles
    carry the policy bytes) and the adapter records `capsule-status=not-produced`
    honestly. P4 B2/B3 (v0.9.0 `evidence-verify` in the official bundle and the
-   canonical-export bundle chain) is consumed as an opt-in non-authority
-   follow-up (`bundle-followup`, default `false`), kept to `--profile core`
-   (bundle-only legs; kernel/provenance/mergeAuthority stay `NOT_CHECKED`).
+   canonical-export bundle chain; v0.9.1 export policy digest bundle payload)
+   is consumed as an opt-in non-authority follow-up (`bundle-followup`, default
+   `false`), kept to `--profile core` (bundle-only legs;
+   kernel/provenance/mergeAuthority stay `NOT_CHECKED`).
