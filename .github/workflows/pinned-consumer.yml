@@ -83,7 +83,7 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@15f23ec4f274c8024283c1991067270849d3c4a513b66550a2e8553c320540b7
+        uses: Archright/Axiom_for_Github_Actions@ae182eb1ed3e4ae7524ff72e72b72ff4bfa3a7340b048773579b65aa43439307
         continue-on-error: true
         with:
           axiom-release-tag: v0.9.1
