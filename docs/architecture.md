@@ -159,6 +159,11 @@ libpcre3. Core `main` (P3, `docs/spec/runtime_contract.md`) now ships
 `config/runtime/axiom.runtime-contract.json` in the bundle, digest-bound by
 `manifest.runtimeContractSha256`, and exposes `ax version --preflight [--json]`
 returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
+The manifest is the single authority for versions, official sources, and pinned
+asset digests; Core's contract explicitly provides no installer, so the adapter
+consumes the verified manifest to provision REQUIRED components. Note that the
+GitHub-hosted `ubuntu-24.04` image preinstalls neither `libpcre3` nor
+Z3 4.13.3, so this provisioning is required for a clean runner.
 
 - Official `v0.7.1` has no preflight command and no contract manifest in its
   bundle; the adapter runs `ax version` after extraction for diagnostics only and
@@ -167,10 +172,14 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   preflight (`READY` on `linux-x86_64` with `z3` 4.13.3, `git`, `libpcre3`;
   `nim`/`lean` CONDITIONAL and not selected without lanes). On releases whose
   manifest carries `runtimeContractSha256`, the adapter verifies the bundled
-  contract file against that digest, requires preflight `READY` for
-  `linux-x86_64` before `ax prove`, and fails closed otherwise
-  (`verdict=UNKNOWN`, no verification verdict). The adapter does not duplicate
-  the component table; preflight is authoritative.
+  contract file against that digest, provisions the `REQUIRED` components from
+  Core's manifest (`z3` temp extraction + `AXIOM_Z3_PATH`/PATH; `libpcre3`
+  pinned `.deb` materialized into `/usr/lib/x86_64-linux-gnu` + `ldconfig` when
+  absent, requiring root/sudo; `git` presence; `nim`/`lean` recorded as
+  skipped), requires preflight `READY` for `linux-x86_64` before `ax prove`,
+  and fails closed otherwise (`verdict=UNKNOWN`, no verification verdict). The
+  adapter does not duplicate the component table; the manifest drives
+  provisioning and preflight is the final READY authority.
 
 ### 4.4 Subject identity
 
@@ -247,14 +256,23 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   (`bundle-followup` input, default `false`); all bundle outputs are cleared
   whenever `bundle-status` is not `produced`, and the `evidence-bundle/`
   directory is removed on any failure.
+- **`scripts/lib/ci_runtime.sh`** — Core runtime-contract consumption: validates
+  `axiom.runtime-contract.v1` fail-closed, derives official download URLs from
+  Core's manifest (`officialSource` + pinned `sha256` assets, no version table),
+  provisions `REQUIRED` components (`z3` temp extraction + `AXIOM_Z3_PATH`/PATH;
+  `libpcre3` pinned `.deb` materialized into `/usr/lib/x86_64-linux-gnu` +
+  `ldconfig` only when absent, requiring root/sudo; `git` presence), records
+  `CONDITIONAL` `nim`/`lean` as skipped, and writes `runtime-bootstrap.json`
+  (`diagnostic.json.runtimeBootstrap`). Core preflight remains the READY
+  authority; the subject tree is never touched.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
-  preflight/run → consume CI result or project exit → render optional
-  diagnostics → optional capsule follow-up → optional bundle follow-up →
-  persist.
+  provision runtime from verified contract → preflight/run → consume CI result
+  or project exit → render optional diagnostics → optional capsule follow-up →
+  optional bundle follow-up → persist.
 - **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
   **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`**,
-  **`tests/test_ci_bundle.sh`** — unit tests using synthetic contract fixtures
-  (`tests/fixtures/`).
+  **`tests/test_ci_bundle.sh`**, **`tests/test_ci_runtime.sh`** — unit tests
+  using synthetic contract fixtures (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.
