@@ -63,27 +63,9 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Install Axiom runtime dependencies (libpcre3, z3 4.13.3)
-        run: |
-          set -euo pipefail
-          # Core's documented runtime includes libpcre3 (runtime dlopen
-          # dependency). The Action does not provision a runtime; this job
-          # installs the missing packages on the hosted runner image.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpcre3
-          # The runtime contract (P3, v0.7.2+) makes z3 4.13.3 REQUIRED and
-          # `ax version --preflight --json` fails closed without it. Pin the
-          # official release binary by checksum (same asset/checksum Core CI uses).
-          curl -fsSL --retry 3 -o /tmp/z3.zip \
-            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
-          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
-          unzip -q -o /tmp/z3.zip -d /tmp/z3
-          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
-          z3 --version
-
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@ae182eb1ed3e4ae7524ff72e72b72ff4bfa3a7340b048773579b65aa43439307
+        uses: Archright/Axiom_for_Github_Actions@d0f2f391595186c74368c3699ff0e50e8542107736b368148f3921dbe12d58b6
         continue-on-error: true
         with:
           axiom-release-tag: v0.9.1
