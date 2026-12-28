@@ -83,13 +83,14 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@b4cfea0b1de44baea68d9a92b38d5508f5033eafed6541426a71c777bec890a3
+        uses: Archright/Axiom_for_Github_Actions@6b98798e356cfa5e92bc851af690b2f313b3fe108a4338e05b87c94425651b0d
         continue-on-error: true
         with:
-          axiom-release-tag: v0.8.0
+          axiom-release-tag: v0.8.1
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
+          capsule-followup: true
 
       - name: Assert pinned action outputs
         env:
@@ -102,6 +103,11 @@ jobs:
           CAPSULE_STATUS: ${{ steps.pinned-axiom.outputs.capsule-status }}
           CAPSULE_PATH: ${{ steps.pinned-axiom.outputs.capsule-path }}
           CAPSULE_VERDICT: ${{ steps.pinned-axiom.outputs.capsule-verdict }}
+          CAPSULE_INTEGRITY: ${{ steps.pinned-axiom.outputs.capsule-integrity }}
+          CAPSULE_CLAIM_STATUS: ${{ steps.pinned-axiom.outputs.capsule-claim-status }}
+          CAPSULE_ASSESSMENT_COMPLETENESS: ${{ steps.pinned-axiom.outputs.capsule-assessment-completeness }}
+          CAPSULE_CLAIM_ASSESSMENTS: ${{ steps.pinned-axiom.outputs.capsule-claim-assessments }}
+          CAPSULE_PROVENANCE_STATUS: ${{ steps.pinned-axiom.outputs.capsule-provenance-status }}
         run: |
           set -euo pipefail
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
@@ -143,21 +149,29 @@ jobs:
             jq -e '.diagnostics.present == false and .diagnostics.valid == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$DIAG_ANNOTATIONS" = "0"
             test "$DIAG_OMITTED" = "0"
-            # P4 A2 optional evidence capsule (non-authority): the pinned
-            # action (P4 A2 consumer) must emit the capsule summary and report
-            # the honest `not-produced` outcome on v0.8.0, with verdict/exit
-            # above unchanged (the smoke fixture has no replay-confirmed
-            # disproof and the official bundle lacks the policy bytes export
-            # requires).
+            # P4 A2 optional evidence capsule (opt-in true, non-authority):
+            # the pinned action (opt-in consumer) must emit the capsule summary
+            # and report the honest `not-produced` outcome on official v0.8.1,
+            # with verdict/exit above unchanged. The official v0.8.1 bundle
+            # carries the capsule policy bytes, so the refusal is about replay
+            # evidence (the smoke fixture has no replay-confirmed disproof and
+            # the hosted runner provisions no Nim replay toolchain); every
+            # capsule output stays empty on not-produced.
             jq -e '.capsule != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.capsule.optIn == true and .capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$CAPSULE_STATUS" = "not-produced"
             test -z "$CAPSULE_PATH"
             test -z "$CAPSULE_VERDICT"
+            test -z "$CAPSULE_INTEGRITY"
+            test -z "$CAPSULE_CLAIM_STATUS"
+            test -z "$CAPSULE_ASSESSMENT_COMPLETENESS"
+            test -z "$CAPSULE_CLAIM_ASSESSMENTS"
+            test -z "$CAPSULE_PROVENANCE_STATUS"
             jq -e '.capsule.status == "not-produced"
                    and .capsule.export.present == true
                    and .capsule.export.valid == true
                    and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '(.capsule.export.detail // "") | (test("policy file unreadable") | not) and (test("replay") or test("disproof") or test("replay material"))' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
           else
             echo "::error::unexpected contract mode: $CONTRACT_MODE"; exit 1
           fi
