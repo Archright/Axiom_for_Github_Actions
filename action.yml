@@ -39,6 +39,19 @@ inputs:
     description: Name of the uploaded Axiom CI Diagnostic Artifact.
     required: false
     default: axiom-diagnostic
+  capsule-followup:
+    description: >-
+      Opt-in for the optional Core evidence-capsule follow-up (v0.8.0+;
+      non-authority). Default `false`: no capsule command is invoked and
+      capsule-status is `not-attempted` (or `unsupported`). Set to `true` to
+      run `ax cert capsule-export` and, only on export PASS,
+      `ax cert capsule-verify --json` after an in-contract prove run. The
+      follow-up re-executes the recorded replay harness and requires the
+      release bundle to carry the capsule policy bytes
+      (config/policy/merge_admission.json, v0.8.1+); capsule results never
+      change verdict or exit-code.
+    required: false
+    default: 'false'
 
 outputs:
   exit-code:
@@ -84,10 +97,10 @@ outputs:
       verdict or exit-code). On releases exposing the capsule CLI surfaces
       (manifest version >= 0.8.0): `produced` when `ax cert capsule-export`
       and `ax cert capsule-verify` both PASS, `not-produced` when export is
-      refused or verification fails, `not-attempted` when prove did not
-      complete in-contract (exit 0/1 with a persisted state) or the run
-      accounting is broken; `unsupported` on earlier releases. Empty when the
-      adapter failed before the run completed.
+      refused or verification fails, `not-attempted` when the opt-in input is
+      false, prove did not complete in-contract (exit 0/1 with a persisted
+      state), or the run accounting is broken; `unsupported` on earlier
+      releases. Empty when the adapter failed before the run completed.
     value: ${{ steps.verify.outputs.capsule-status }}
   capsule-path:
     description: >-
@@ -102,12 +115,36 @@ outputs:
       It is capsule-directory verification and consumer recomputation, never
       a subject verdict and never the Action's `verdict`.
     value: ${{ steps.verify.outputs.capsule-verdict }}
+  capsule-integrity:
+    description: >-
+      Core's `capsuleIntegrity` (PASS/FAIL) from the validated
+      `axiom.cert-capsule-verify.v1` document when capsule-status is
+      `produced`; empty otherwise. Structural capsule-directory verification,
+      kept separate from the claim status. Non-authority.
+    value: ${{ steps.verify.outputs.capsule-integrity }}
   capsule-claim-status:
     description: >-
       Core's projected `claimStatus` (PASS/FAIL/UNKNOWN) from the validated
       `axiom.cert-capsule-verify.v1` document when capsule-status is
       `produced`; empty otherwise. Non-authority; never promoted.
     value: ${{ steps.verify.outputs.capsule-claim-status }}
+  capsule-assessment-completeness:
+    description: >-
+      Core's `assessmentCompleteness` (COMPLETE/INCOMPLETE) from the validated
+      `axiom.cert-capsule-verify.v1` document when capsule-status is
+      `produced`; empty otherwise. COMPLETE means every claim assessment was
+      produced and the consumer recomputation PASSed; a structural verify
+      verdict is never reported as a completed claim assessment on its own.
+      Non-authority.
+    value: ${{ steps.verify.outputs.capsule-assessment-completeness }}
+  capsule-claim-assessments:
+    description: >-
+      Core's `claimAssessments` array (compact JSON) from the validated
+      `axiom.cert-capsule-verify.v1` document when capsule-status is
+      `produced`; empty otherwise. Per-claim axis assessments verbatim
+      (non-authority; offline claims stay UNKNOWN while provenance is
+      UNKNOWN).
+    value: ${{ steps.verify.outputs.capsule-claim-assessments }}
   capsule-provenance-status:
     description: >-
       Core's `provenanceAnchorStatus` (PASS/FAIL/UNKNOWN) from the validated
@@ -128,6 +165,7 @@ runs:
         INPUT_SUBJECT_PATH: ${{ inputs.subject-path }}
         INPUT_SUBJECT_REPOSITORY: ${{ inputs.subject-repository }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        INPUT_CAPSULE_FOLLOWUP: ${{ inputs.capsule-followup }}
         GITHUB_WORKSPACE: ${{ github.workspace }}
         GITHUB_REPOSITORY: ${{ github.repository }}
         GITHUB_ACTION_PATH: ${{ github.action_path }}

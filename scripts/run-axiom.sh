@@ -29,7 +29,10 @@ CI_RESULT_PATH=""
 CAPSULE_STATUS="not-attempted"
 CAPSULE_PATH=""
 CAPSULE_VERDICT=""
+CAPSULE_CAPSULE_INTEGRITY=""
 CAPSULE_CLAIM_STATUS=""
+CAPSULE_ASSESSMENT_COMPLETENESS=""
+CAPSULE_CLAIM_ASSESSMENTS=""
 CAPSULE_PROVENANCE_STATUS=""
 
 write_output() {
@@ -50,7 +53,10 @@ fail() {
   write_output capsule-status ""
   write_output capsule-path ""
   write_output capsule-verdict ""
+  write_output capsule-integrity ""
   write_output capsule-claim-status ""
+  write_output capsule-assessment-completeness ""
+  write_output capsule-claim-assessments ""
   write_output capsule-provenance-status ""
   if [ -n "$DIAG_DIR" ] && [ -d "$DIAG_DIR" ]; then
     printf '%s\n' "$msg" > "$DIAG_DIR/adapter-error.txt"
@@ -79,13 +85,20 @@ finalize_outputs() {
   write_output capsule-status "$7"
   write_output capsule-path "$8"
   write_output capsule-verdict "$9"
-  write_output capsule-claim-status "${10}"
-  write_output capsule-provenance-status "${11}"
+  write_output capsule-integrity "${10}"
+  write_output capsule-claim-status "${11}"
+  write_output capsule-assessment-completeness "${12}"
+  write_output capsule-claim-assessments "${13}"
+  write_output capsule-provenance-status "${14}"
 }
 
 TAG="${INPUT_AXIOM_RELEASE_TAG:-}"
 PROPOSALS_INPUT="${INPUT_PROPOSALS_PATH:-}"
 ARTIFACT_NAME="${INPUT_ARTIFACT_NAME:-axiom-diagnostic}"
+# P4 A2 opt-in (default off): the capsule follow-up runs only when the caller
+# sets the `capsule-followup` input to `true` (or `1`). Any other value leaves
+# it unattempted; no capsule command is invoked.
+CAPSULE_FOLLOWUP_INPUT="${INPUT_CAPSULE_FOLLOWUP:-false}"
 
 [ -n "$TAG" ] || fail "input axiom-release-tag is required"
 [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
@@ -433,30 +446,38 @@ else
   ci_diagnostics_absent_summary "$DIAGNOSTICS_SUMMARY"
 fi
 
-# --- 3c. Optional Core evidence capsule (P4 A2, v0.8.0+) --------------------
+# --- 3c. Optional Core evidence capsule (P4 A2, v0.8.0+, opt-in) ------------
 # Non-authority: a separate follow-up command pair after an in-contract prove
 # run. The export re-executes the recorded replay harness and never touches
 # the prove exit or runOutcome; this adapter never changes the verdict or exit
-# code from a capsule outcome and never promotes a claim status. Attempted only
-# when the verified manifest version is >= 0.8.0, prove exited 0/1 and a proof
-# state was persisted. Any export refusal (e.g. no replay-confirmed disproof,
-# or a bundle without the policy bytes) is recorded honestly as not-produced.
+# code from a capsule outcome and never promotes a claim status. Opt-in: the
+# `capsule-followup` input defaults to false; only `true` (or `1`) attempts the
+# follow-up. Attempted only when opted in, the verified manifest version is
+# >= 0.8.0, prove exited 0/1 and a proof state was persisted. Any export
+# refusal (e.g. no replay-confirmed disproof) is recorded honestly as
+# not-produced.
 CAPSULE_SUMMARY="$DIAG_DIR/capsule-summary.json"
 if [ "$ACCOUNTING_BROKEN" = "false" ]; then
   capsule_consume "$BUNDLE_ROOT" "$AX_BIN" "$STATE_DIR" "$STATE_SRC" "$DIAG_DIR" \
-    "$MANIFEST_VERSION" "$AX_EXIT" "$STATE_PRESENT"
+    "$MANIFEST_VERSION" "$AX_EXIT" "$STATE_PRESENT" "$CAPSULE_FOLLOWUP_INPUT"
 else
   # A broken in-contract accounting run never attempts capsule export.
   CAPSULE_STATUS="not-attempted"
   CAPSULE_PATH=""
   CAPSULE_VERDICT=""
+  CAPSULE_CAPSULE_INTEGRITY=""
   CAPSULE_CLAIM_STATUS=""
+  CAPSULE_ASSESSMENT_COMPLETENESS=""
+  CAPSULE_CLAIM_ASSESSMENTS=""
   CAPSULE_PROVENANCE_STATUS=""
   CAPSULE_SUPPORTED_JSON="false"
   if capsule_version_supported "$MANIFEST_VERSION"; then
     CAPSULE_SUPPORTED_JSON="true"
   fi
-  jq -n --argjson supported "$CAPSULE_SUPPORTED_JSON" '{
+  CAPSULE_OPTIN_JSON="false"
+  case "$CAPSULE_FOLLOWUP_INPUT" in true|1) CAPSULE_OPTIN_JSON="true" ;; esac
+  jq -n --argjson supported "$CAPSULE_SUPPORTED_JSON" --argjson opt_in "$CAPSULE_OPTIN_JSON" '{
+    optIn: $opt_in,
     supported: $supported,
     attempted: false,
     status: "not-attempted",
@@ -464,7 +485,7 @@ else
     export: {present: false, valid: false, exitCode: null, verdict: null, detail: null},
     verify: {present: false, valid: false, exitCode: null, verdict: null, detail: null,
              capsuleIntegrity: null, claimStatus: null, assessmentCompleteness: null,
-             provenanceAnchorStatus: null}
+             claimAssessments: null, provenanceAnchorStatus: null}
   }' > "$CAPSULE_SUMMARY"
   CAPSULE_STATUS="$(jq -r '.status' "$CAPSULE_SUMMARY")"
 fi
@@ -545,9 +566,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       echo "| Core diagnostics | present but invalid (ignored) |"
     fi
     if [ "$CAPSULE_STATUS" = "produced" ]; then
-      echo "| Core evidence capsule | produced (\`capsule-verify\` \`$CAPSULE_VERDICT\`; claim \`$CAPSULE_CLAIM_STATUS\`; provenance \`$CAPSULE_PROVENANCE_STATUS\`) — non-authority |"
+      echo "| Core evidence capsule | produced (\`capsule-verify\` \`$CAPSULE_VERDICT\`; integrity \`$CAPSULE_CAPSULE_INTEGRITY\`; completeness \`$CAPSULE_ASSESSMENT_COMPLETENESS\`; claim \`$CAPSULE_CLAIM_STATUS\`; provenance \`$CAPSULE_PROVENANCE_STATUS\`) — non-authority |"
     else
-      echo "| Core evidence capsule | not produced (\`$CAPSULE_STATUS\`) — non-authority |"
+      echo "| Core evidence capsule | not produced (\`$CAPSULE_STATUS\`; opt-in \`$CAPSULE_FOLLOWUP_INPUT\`) — non-authority |"
     fi
     echo ""
     if [ "$CI_RESULT_VALID" = "true" ]; then
@@ -563,7 +584,9 @@ DIAG_OMITTED_COUNT="$(jq -r '.omittedCount // 0' "$DIAGNOSTICS_SUMMARY")"
 finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH" \
   "$DIAG_ANNOTATION_COUNT" "$DIAG_OMITTED_COUNT" \
   "$CAPSULE_STATUS" "$CAPSULE_PATH" "$CAPSULE_VERDICT" \
-  "$CAPSULE_CLAIM_STATUS" "$CAPSULE_PROVENANCE_STATUS"
+  "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+  "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+  "$CAPSULE_PROVENANCE_STATUS"
 
 if [ "$ACCOUNTING_BROKEN" = "true" ]; then
   echo "::error::Axiom run accounting broken (ax prove exit $AX_EXIT; see diagnostic directory)"

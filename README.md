@@ -23,9 +23,9 @@ The repository contains:
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
-  caller can pin this Action by its full commit SHA (`b4cfea0…`, running
-  `v0.8.0` in `ci-result` mode with the P6 diagnostics summary and the P4 A2
-  capsule follow-up summary asserted).
+  caller can pin this Action by its full commit SHA (`b4cfea0…` or later,
+  running `v0.8.0`/`v0.8.1` in `ci-result` mode with the P6 diagnostics summary
+  and the P4 A2 capsule follow-up summary asserted).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
 
 The Action exposes **only** interfaces that are real and verified against
@@ -36,8 +36,11 @@ endings (`.gitattributes`). Official **v0.7.2** (`7b113013...`,
 the optional Core-resolved `diagnostics` surface rendered as non-authority
 GitHub annotations; official **v0.8.0** (`01d1055f...`, 2026-12-28) adds the
 separate evidence-capsule CLI surfaces (`ax cert capsule-export`,
-`ax cert capsule-verify --json`, `axiom.cert-capsule-verify.v1`) consumed as a
-non-authority follow-up. `v0.7.1` and earlier stay on the legacy path. Callers
+`ax cert capsule-verify --json`, `axiom.cert-capsule-verify.v1`) consumed as an
+opt-in non-authority follow-up; official **v0.8.1** carries
+`config/policy/merge_admission.json` in the release bundle (needed by
+`capsule-export` for `policyScope`) and makes `capsule-export` usable from the
+immutable release assets alone. `v0.7.1` and earlier stay on the legacy path. Callers
 should pin the Action by its full commit SHA, for example
 `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
 repository uses 64-hex commit IDs, which the Actions runner accepts as
@@ -50,6 +53,7 @@ full-length commit SHAs).
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
 | `subject-repository` | Optional authoritative subject repository slug (default: `github.repository`). Set when the subject is a different repository than the caller. |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
+| `capsule-followup` | Opt-in for the optional Core evidence-capsule follow-up (default `false`). Set to `true` to run `ax cert capsule-export` and, only on export PASS, `ax cert capsule-verify --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
 
 | Output | Meaning |
 |---|---|
@@ -62,7 +66,10 @@ full-length commit SHAs).
 | `capsule-status` | Evidence-capsule follow-up outcome (non-authority; never changes `verdict` or `exit-code`): `unsupported` before `v0.8.0`, `not-attempted` when prove did not complete in-contract, `produced` when export and verify both PASS, `not-produced` otherwise. |
 | `capsule-path` | Path to the diagnostic artifact's `capsule/` directory when `capsule-status=produced`; empty otherwise. |
 | `capsule-verdict` | Core's `verdict` from the validated `axiom.cert-capsule-verify.v1` document (`PASS`/`FAIL`) when `produced`; empty otherwise. |
+| `capsule-integrity` | Core's `capsuleIntegrity` (`PASS`/`FAIL`) when `produced`; empty otherwise. Structural capsule-directory verification, separate from the claim status. |
 | `capsule-claim-status` | Core's `claimStatus` (`PASS`/`FAIL`/`UNKNOWN`) from the validated verify document when `produced`; empty otherwise. |
+| `capsule-assessment-completeness` | Core's `assessmentCompleteness` (`COMPLETE`/`INCOMPLETE`) when `produced`; empty otherwise. `COMPLETE` means every claim assessment was produced and the consumer recomputation PASSed; a structural verify verdict is never reported as a completed claim assessment on its own. |
+| `capsule-claim-assessments` | Core's `claimAssessments` array (compact JSON) when `produced`; empty otherwise. Per-claim axis assessments verbatim. |
 | `capsule-provenance-status` | Core's `provenanceAnchorStatus` (`PASS`/`FAIL`/`UNKNOWN`, `UNKNOWN` on the offline path) when `produced`; empty otherwise. |
 
 ## Core CI contract mode
@@ -131,10 +138,18 @@ is removed). After an in-contract prove run (exit 0/1 with persisted state) the
 Action attempts export, then verify only when export PASSed, and validates both
 documents fail-closed:
 
+- Opt-in: the follow-up is OFF by default. Only the `capsule-followup: true`
+  input attempts it; with the default `false` the summary records
+  `optIn: false` and `capsule-status=not-attempted` (`unsupported` before
+  `v0.8.0`) and no capsule command is invoked.
 - `capsule-status=produced` only when both validate and PASS; the capsule
   directory, export/verify documents, and `capsule-summary.json` are retained
-  in the diagnostic artifact and the five `capsule-*` outputs are populated
-  from Core's validated verify document.
+  in the diagnostic artifact and the `capsule-*` outputs are populated
+  verbatim from Core's validated verify document (`capsule-verdict`,
+  `capsule-integrity`, `capsule-claim-status`,
+  `capsule-assessment-completeness`, `capsule-claim-assessments`,
+  `capsule-provenance-status`). Every one of them is empty whenever
+  `capsule-status` is not `produced`.
 - Any export refusal, malformed document, or verify failure yields
   `capsule-status=not-produced` (with Core's refusal detail recorded verbatim)
   and removes the capsule directory.
@@ -146,8 +161,11 @@ documents fail-closed:
 - The Action never provisions the replay toolchain (Nim, Lean/Z3, replay
   dependency roots). The official v0.8.0 bundle does not carry
   `config/policy/merge_admission.json`, which `capsule-export` requires for
-  `policyScope`, so on the official bundle export fails closed
-  (`policy file unreadable`) and the honest outcome is `not-produced`.
+  `policyScope`, so on the official v0.8.0 bundle export fails closed
+  (`policy file unreadable`) and the honest outcome is `not-produced`. Official
+  v0.8.1+ bundles carry the policy bytes; on a hosted runner without the
+  replay toolchain or a replay-confirmed disproof the honest outcome is still
+  `not-produced` (Core's refusal detail is recorded verbatim).
 
 In `ci-result` mode Core validates the subject checkout fail-closed: the
 worktree must be clean, the `origin` remote must match the declared

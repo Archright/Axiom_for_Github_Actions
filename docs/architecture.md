@@ -106,7 +106,9 @@ Out of scope by design (adopted decisions):
   official bundle does not carry `config/policy/merge_admission.json`, so
   `capsule-export` fails closed on the official bundle (it requires the policy
   bytes for `policyScope`); the adapter records that honestly as
-  `capsule-status=not-produced`.
+  `capsule-status=not-produced` on the official v0.8.0 bundle; official
+  v0.8.1+ bundles carry the policy bytes so the policy requirement is met from
+  the release assets alone.
 - Previous releases: `v0.7.3` (source `9ca38028...`, bundle sha256
   `2a4d441e...`, binary `d750f2e3...`, runtime contract `efe6e6c7...`),
   `v0.7.2` (source `7b113013...`, bundle sha256 `c9bbda5f...`, binary
@@ -201,8 +203,9 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
 - **`action.yml`** — Composite Action metadata: five inputs, eleven outputs
   (`exit-code`, `verdict`, `report-path`, `ci-result-path`,
   `diagnostics-annotation-count`, `diagnostics-omitted-count`,
-  `capsule-status`, `capsule-path`, `capsule-verdict`,
-  `capsule-claim-status`, `capsule-provenance-status`), one bash step plus the
+  `capsule-status`, `capsule-path`, `capsule-verdict`, `capsule-integrity`,
+  `capsule-claim-status`, `capsule-assessment-completeness`,
+  `capsule-claim-assessments`, `capsule-provenance-status`), one bash step plus the
   pinned upload step.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
@@ -224,6 +227,8 @@ returning `axiom.runtime-preflight.v1` (`READY` exit 0 / `NOT_READY` exit 3).
   `axiom.cert-capsule-verify.v1` (closed schema, D7 fields, no claim-status
   promotion), and `capsule_consume` running `ax cert capsule-export` then
   `ax cert capsule-verify --capsule ... --json` as a non-authority follow-up.
+  The follow-up is opt-in (`capsule-followup` input, default `false`); all
+  capsule outputs are cleared whenever `capsule-status` is not `produced`.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   preflight/run → consume CI result or project exit → render optional
   diagnostics → optional capsule follow-up → persist.

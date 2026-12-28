@@ -142,11 +142,11 @@ EOF
 chmod +x "$FAKE_BIN"
 
 run_consume() {
-  # run_consume <diag-dir> <version> <prove-exit> <state-present> <state-file>
-  local diag="$1" ver="$2" pex="$3" sp="$4" sf="$5"
+  # run_consume <diag-dir> <version> <prove-exit> <state-present> <state-file> [opt-in]
+  local diag="$1" ver="$2" pex="$3" sp="$4" sf="$5" opt="${6:-true}"
   rm -rf "$diag"; mkdir -p "$diag"
   FAKE_AX_LOG="$diag/fake-ax.log" capsule_consume \
-    "$BUNDLE" "$FAKE_BIN" "$STATE" "$sf" "$diag" "$ver" "$pex" "$sp" >/dev/null 2>&1 || true
+    "$BUNDLE" "$FAKE_BIN" "$STATE" "$sf" "$diag" "$ver" "$pex" "$sp" "$opt" >/dev/null 2>&1 || true
 }
 
 # (a) unsupported version (v0.7.x): never runs ax, status unsupported.
@@ -214,6 +214,59 @@ expect_eq "produced -> provenanceAnchorStatus stays UNKNOWN" \
 expect_eq "produced -> export and verify invoked in order" \
   "$(tr '\n' '|' < "$TMP/d_produced/fake-ax.log")" \
   "cert capsule-export --state-file $STATE/logs/ax_proof_state.json --out $TMP/d_produced/capsule --json|cert capsule-verify --capsule $TMP/d_produced/capsule --json|"
+expect_eq "produced -> capsuleIntegrity PASS recorded" \
+  "$(jq -r '.verify.capsuleIntegrity' "$TMP/d_produced/capsule-summary.json")" "PASS"
+expect_eq "produced -> assessmentCompleteness COMPLETE recorded" \
+  "$(jq -r '.verify.assessmentCompleteness' "$TMP/d_produced/capsule-summary.json")" "COMPLETE"
+expect_eq "produced -> claimAssessments array recorded verbatim" \
+  "$(jq -r '.verify.claimAssessments[0].kind' "$TMP/d_produced/capsule-summary.json")" "replay_observation"
+expect_eq "produced -> optIn true recorded" \
+  "$(jq -r '.optIn' "$TMP/d_produced/capsule-summary.json")" "true"
+
+# (g2) opt-in default off: capsule_consume without the opt-in argument never
+# invokes ax, even on a supported release with an in-contract prove run and a
+# persisted state. supported stays true, attempted is false, status not-attempted.
+export FAKE_EXPORT_JSON="$EXP_PASS" FAKE_EXPORT_EXIT=0
+export FAKE_VERIFY_JSON="$VER_PASS" FAKE_VERIFY_EXIT=0
+rm -rf "$TMP/d_default_off"; mkdir -p "$TMP/d_default_off"
+FAKE_AX_LOG="$TMP/d_default_off/fake-ax.log" capsule_consume \
+  "$BUNDLE" "$FAKE_BIN" "$STATE" "$STATE/logs/ax_proof_state.json" "$TMP/d_default_off" \
+  "0.8.0" "1" "true" >/dev/null 2>&1 || true
+unset FAKE_EXPORT_JSON FAKE_EXPORT_EXIT FAKE_VERIFY_JSON FAKE_VERIFY_EXIT
+expect_eq "opt-in default off -> status not-attempted" \
+  "$(jq -r '.status' "$TMP/d_default_off/capsule-summary.json")" "not-attempted"
+expect_eq "opt-in default off -> optIn false, supported true, attempted false" \
+  "$(jq -r '[.optIn, .supported, .attempted] | join(",")' "$TMP/d_default_off/capsule-summary.json")" "false,true,false"
+[ ! -f "$TMP/d_default_off/fake-ax.log" ] && ok "opt-in default off -> ax cert never invoked" || bad "opt-in default off -> ax cert never invoked"
+
+# (g3) explicit opt-in false: same as default off; explicit true (1) attempts.
+run_consume "$TMP/d_opt_false" "0.8.0" "1" "true" "$STATE/logs/ax_proof_state.json" "false"
+expect_eq "opt-in false -> status not-attempted, attempted false" \
+  "$(jq -r '[.status, .attempted] | join(",")' "$TMP/d_opt_false/capsule-summary.json")" "not-attempted,false"
+[ ! -f "$TMP/d_opt_false/fake-ax.log" ] && ok "opt-in false -> ax cert never invoked" || bad "opt-in false -> ax cert never invoked"
+
+# (j) verify FAIL document on a nonzero verify exit: status not-produced and the
+# summary carries NO verify verdict/claim/provenance/completeness residue
+# (action.yml contract: capsule-* outputs are populated only when produced).
+export FAKE_EXPORT_JSON="$EXP_PASS" FAKE_EXPORT_EXIT=0
+export FAKE_VERIFY_JSON="$VER_FAIL" FAKE_VERIFY_EXIT=1
+run_consume "$TMP/d_verifyfail2" "0.8.0" "1" "true" "$STATE/logs/ax_proof_state.json"
+unset FAKE_EXPORT_JSON FAKE_EXPORT_EXIT FAKE_VERIFY_JSON FAKE_VERIFY_EXIT
+expect_eq "verify FAIL exit 1 -> status not-produced" \
+  "$(jq -r '.status' "$TMP/d_verifyfail2/capsule-summary.json")" "not-produced"
+expect_eq "verify FAIL exit 1 -> no verdict residue in summary" \
+  "$(jq -r '.verify.verdict // "null"' "$TMP/d_verifyfail2/capsule-summary.json")" "FAIL"
+expect_eq "verify FAIL exit 1 -> no claimStatus residue" \
+  "$(jq -r '.verify.claimStatus // "null"' "$TMP/d_verifyfail2/capsule-summary.json")" "UNKNOWN"
+# the shell globals (which feed action outputs) must all be empty when not produced
+CAPSULE_VERDICT="sentinel"; CAPSULE_CAPSULE_INTEGRITY="sentinel"; CAPSULE_CLAIM_STATUS="sentinel"
+CAPSULE_ASSESSMENT_COMPLETENESS="sentinel"; CAPSULE_CLAIM_ASSESSMENTS="sentinel"; CAPSULE_PROVENANCE_STATUS="sentinel"
+FAKE_AX_LOG="$TMP/d_verifyfail2/fake-ax2.log" capsule_consume \
+  "$BUNDLE" "$FAKE_BIN" "$STATE" "$STATE/logs/ax_proof_state.json" "$TMP/d_verifyfail2" \
+  "0.8.0" "1" "true" "true" >/dev/null 2>&1 || true
+expect_eq "verify FAIL exit 1 -> all capsule globals cleared for outputs" \
+  "$(printf '%s|%s|%s|%s|%s|%s' "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" "$CAPSULE_PROVENANCE_STATUS")" \
+  "|||||"
 
 # (h) malformed export document on exit 0: fail-closed, not-produced.
 jq '.schema = "axiom.cert-capsule-export.v9"' "$EXP_PASS" > "$TMP/bad-export.json"

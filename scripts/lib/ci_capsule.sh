@@ -13,6 +13,10 @@
 # Core's `runOutcome.verdict` and the raw `ax prove` exit code. A capsule
 # assessment status is never promoted: an offline claim stays UNKNOWN while the
 # provenance anchor is UNKNOWN.
+#
+# Opt-in: the follow-up is OFF by default. The caller enables it with the
+# `capsule-followup` Action input (default `false`); when disabled the summary
+# records `supported` only and no capsule command is ever invoked.
 
 # capsule_version_supported <manifest-version>
 # Returns 0 when the release manifest version is a bare X.Y.Z with X.Y.Z >=
@@ -117,24 +121,28 @@ capsule_verify_validate() {
 }
 
 # capsule_verify_value <file> <field>
-# Prints one scalar D7 field of a validated verify document verbatim
-# (verdict, detail, capsuleIntegrity, claimStatus, assessmentCompleteness,
-# provenanceAnchorStatus).
+# Prints one D7 field of a validated verify document verbatim (verdict, detail,
+# capsuleIntegrity, claimStatus, assessmentCompleteness, provenanceAnchorStatus,
+# or claimAssessments as compact JSON).
 capsule_verify_value() {
   local file="${1:-}" field="${2:-}"
   case "$field" in
     verdict|detail|capsuleIntegrity|claimStatus|assessmentCompleteness|provenanceAnchorStatus)
       jq -er --arg f "$field" '.[$f]' "$file" 2>/dev/null ;;
+    claimAssessments)
+      jq -ec '.claimAssessments' "$file" 2>/dev/null ;;
     *) return 1 ;;
   esac
 }
 
 # capsule_consume <bundle-root> <ax-bin> <state-root> <state-file> <diag-dir>
-#                 <manifest-version> <prove-exit> <state-present>
+#                 <manifest-version> <prove-exit> <state-present> [opt-in]
 #
-# Attempt Core's separate evidence-capsule follow-up commands when the release
-# supports them (manifest version >= 0.8.0), `ax prove` completed in-contract
-# (exit 0/1) and a proof state was persisted:
+# Attempt Core's separate evidence-capsule follow-up commands only when the
+# caller opted in (`capsule-followup` input, default off: opt-in is `true` or
+# `1`; anything else leaves the follow-up unattempted), the release supports
+# them (manifest version >= 0.8.0), `ax prove` completed in-contract (exit
+# 0/1) and a proof state was persisted:
 #   1. `ax cert capsule-export --state-file <state> --out <diag>/capsule --json`
 #      (the export re-executes the recorded replay harness; it is NOT part of
 #      the prove run and its exit never touches the prove exit/runOutcome);
@@ -149,8 +157,11 @@ capsule_verify_value() {
 #
 # Sets globals (read by the caller): CAPSULE_STATUS (unsupported |
 #   not-attempted | produced | not-produced), CAPSULE_PATH, CAPSULE_VERDICT
-#   (verify verdict), CAPSULE_CLAIM_STATUS, CAPSULE_PROVENANCE_STATUS, and
-#   writes the summary JSON.
+#   (verify verdict), CAPSULE_CAPSULE_INTEGRITY, CAPSULE_CLAIM_STATUS,
+#   CAPSULE_ASSESSMENT_COMPLETENESS, CAPSULE_CLAIM_ASSESSMENTS,
+#   CAPSULE_PROVENANCE_STATUS, and writes the summary JSON. Every populated
+#   field is taken verbatim from Core's validated document; all of them are
+#   cleared whenever capsule-status is not `produced`.
 capsule_consume() {
   local bundle_root="${1:-}"
   local ax_bin="${2:-}"
@@ -160,12 +171,16 @@ capsule_consume() {
   local manifest_version="${6:-}"
   local prove_exit="${7:-}"
   local state_present="${8:-}"
+  local opt_in="${9:-false}"
   local summary="$diag_dir/capsule-summary.json"
 
   CAPSULE_STATUS="not-attempted"
   CAPSULE_PATH=""
   CAPSULE_VERDICT=""
+  CAPSULE_CAPSULE_INTEGRITY=""
   CAPSULE_CLAIM_STATUS=""
+  CAPSULE_ASSESSMENT_COMPLETENESS=""
+  CAPSULE_CLAIM_ASSESSMENTS=""
   CAPSULE_PROVENANCE_STATUS=""
 
   local supported_json="false"
@@ -173,8 +188,13 @@ capsule_consume() {
     supported_json="true"
   fi
 
+  local opt_in_json="false"
+  if [ "$opt_in" = "true" ] || [ "$opt_in" = "1" ]; then
+    opt_in_json="true"
+  fi
+
   local attempted_json="false"
-  if [ "$supported_json" = "true" ] \
+  if [ "$opt_in_json" = "true" ] && [ "$supported_json" = "true" ] \
     && { [ "$prove_exit" = "0" ] || [ "$prove_exit" = "1" ]; } \
     && [ "$state_present" = "true" ] && [ -f "$state_file" ]; then
     attempted_json="true"
@@ -256,10 +276,15 @@ capsule_consume() {
           verify_completeness_json="$(jq -c '.assessmentCompleteness' "$verify_json")"
           verify_provenance_json="$(jq -c '.provenanceAnchorStatus' "$verify_json")"
           CAPSULE_VERDICT="$(jq -r '.verdict' "$verify_json")"
+          CAPSULE_CAPSULE_INTEGRITY="$(jq -r '.capsuleIntegrity' "$verify_json")"
           CAPSULE_CLAIM_STATUS="$(jq -r '.claimStatus' "$verify_json")"
+          CAPSULE_ASSESSMENT_COMPLETENESS="$(jq -r '.assessmentCompleteness' "$verify_json")"
+          CAPSULE_CLAIM_ASSESSMENTS="$(jq -c '.claimAssessments' "$verify_json")"
           CAPSULE_PROVENANCE_STATUS="$(jq -r '.provenanceAnchorStatus' "$verify_json")"
           # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
-          : "$CAPSULE_CLAIM_STATUS" "$CAPSULE_PROVENANCE_STATUS"
+          : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+            "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+            "$CAPSULE_PROVENANCE_STATUS"
         fi
       fi
       if [ "$verify_valid_json" = "true" ] && [ "$CAPSULE_VERDICT" = "PASS" ] && [ "$verify_exit" = "0" ]; then
@@ -268,16 +293,42 @@ capsule_consume() {
       else
         CAPSULE_STATUS="not-produced"
         CAPSULE_PATH=""
+        CAPSULE_VERDICT=""
+        CAPSULE_CAPSULE_INTEGRITY=""
+        CAPSULE_CLAIM_STATUS=""
+        CAPSULE_ASSESSMENT_COMPLETENESS=""
+        CAPSULE_CLAIM_ASSESSMENTS=""
+        CAPSULE_PROVENANCE_STATUS=""
+        # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
+        : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+          "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+          "$CAPSULE_PROVENANCE_STATUS"
         rm -rf "$out_dir"
       fi
     else
       CAPSULE_STATUS="not-produced"
       CAPSULE_PATH=""
+      CAPSULE_VERDICT=""
+      CAPSULE_CAPSULE_INTEGRITY=""
+      CAPSULE_CLAIM_STATUS=""
+      CAPSULE_ASSESSMENT_COMPLETENESS=""
+      CAPSULE_CLAIM_ASSESSMENTS=""
+      CAPSULE_PROVENANCE_STATUS=""
+      # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
+      : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+        "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+        "$CAPSULE_PROVENANCE_STATUS"
       rm -rf "$out_dir"
     fi
   fi
 
+  local verify_claim_assessments_json="null"
+  if [ "$verify_valid_json" = "true" ] && [ -f "$verify_json" ]; then
+    verify_claim_assessments_json="$(jq -c '.claimAssessments' "$verify_json" 2>/dev/null || echo null)"
+  fi
+
   jq -n \
+    --argjson opt_in "$opt_in_json" \
     --argjson supported "$supported_json" \
     --argjson attempted "$attempted_json" \
     --arg status "$CAPSULE_STATUS" \
@@ -295,8 +346,10 @@ capsule_consume() {
     --argjson verify_integrity "$verify_integrity_json" \
     --argjson verify_claim_status "$verify_claim_status_json" \
     --argjson verify_completeness "$verify_completeness_json" \
+    --argjson verify_claim_assessments "$verify_claim_assessments_json" \
     --argjson verify_provenance "$verify_provenance_json" \
     '{
+      optIn: $opt_in,
       supported: $supported,
       attempted: $attempted,
       status: $status,
@@ -317,6 +370,7 @@ capsule_consume() {
         capsuleIntegrity: $verify_integrity,
         claimStatus: $verify_claim_status,
         assessmentCompleteness: $verify_completeness,
+        claimAssessments: $verify_claim_assessments,
         provenanceAnchorStatus: $verify_provenance
       }
     }' > "$summary"
