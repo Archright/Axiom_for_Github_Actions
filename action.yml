@@ -52,6 +52,19 @@ inputs:
       change verdict or exit-code.
     required: false
     default: 'false'
+  bundle-followup:
+    description: >-
+      Opt-in for the optional Core Evidence Bundle v2 follow-up (v0.9.0+;
+      non-authority). Default `false`: no bundle command is invoked and
+      bundle-status is `not-attempted` (or `unsupported`). Set to `true` to
+      run the chain after an in-contract prove run on a release that ships the
+      standalone `evidence-verify` binary (manifest.evidenceVerifierSha256):
+      `ax cert export --target <unit>... --json`, `ax cert verify-export`,
+      `evidence-verify export --canonical-export <dir>`, and
+      `evidence-verify verify --profile core --json`. Bundle results never
+      change verdict or exit-code.
+    required: false
+    default: 'false'
 
 outputs:
   exit-code:
@@ -152,6 +165,57 @@ outputs:
       `produced`; empty otherwise. UNKNOWN (`anchor-missing`) on the offline
       path; never promoted.
     value: ${{ steps.verify.outputs.capsule-provenance-status }}
+  bundle-status:
+    description: >-
+      Evidence Bundle v2 follow-up outcome (non-authority; never changes
+      verdict or exit-code). On releases shipping the standalone verifier
+      (manifest version >= 0.9.0 with a 64-hex evidenceVerifierSha256):
+      `produced` when canonical export, bundle export and
+      `evidence-verify verify --profile core` all PASS; `not-produced` when any
+      step is refused; `not-attempted` when the opt-in input is false, prove
+      did not complete in-contract (exit 0/1 with a persisted state), or the
+      run accounting is broken; `unsupported` on earlier releases. Empty when
+      the adapter failed before the run completed.
+    value: ${{ steps.verify.outputs.bundle-status }}
+  bundle-path:
+    description: >-
+      Path to the diagnostic artifact's evidence bundle directory (relative to
+      the diagnostic artifact root) when bundle-status is `produced`; empty
+      otherwise. Diagnostic evidence only, not a subject verdict.
+    value: ${{ steps.verify.outputs.bundle-path }}
+  bundle-verify-exit:
+    description: >-
+      Exit code of Core's `evidence-verify verify --profile core` (0/1/2/3;
+      see axiom.evidence-bundle.verify.v1) when the verify step ran and its
+      outcome validated; empty otherwise. Non-authority; never promoted.
+    value: ${{ steps.verify.outputs.bundle-verify-exit }}
+  bundle-evidence-digest:
+    description: >-
+      `evidenceDigest` from the validated `axiom.evidence-bundle.verify.v1`
+      outcome when bundle-status is `produced`; empty otherwise.
+    value: ${{ steps.verify.outputs.bundle-evidence-digest }}
+  bundle-provenance-digest:
+    description: >-
+      `provenanceDigest` from the validated `axiom.evidence-bundle.verify.v1`
+      outcome when bundle-status is `produced`; empty otherwise. Never a
+      semantic identity.
+    value: ${{ steps.verify.outputs.bundle-provenance-digest }}
+  bundle-digest:
+    description: >-
+      `bundleDigest` from the validated `axiom.evidence-bundle.verify.v1`
+      outcome when bundle-status is `produced`; empty otherwise.
+    value: ${{ steps.verify.outputs.bundle-digest }}
+  bundle-cert-count:
+    description: >-
+      `certCount` from the validated `axiom.evidence-bundle.verify.v1` outcome
+      when bundle-status is `produced`; empty otherwise.
+    value: ${{ steps.verify.outputs.bundle-cert-count }}
+  bundle-required-legs:
+    description: >-
+      `requiredLegs` (compact JSON array) from the validated
+      `axiom.evidence-bundle.verify.v1` outcome when bundle-status is
+      `produced`; empty otherwise.
+    value: ${{ steps.verify.outputs.bundle-required-legs }}
 
 runs:
   using: composite
@@ -166,6 +230,7 @@ runs:
         INPUT_SUBJECT_REPOSITORY: ${{ inputs.subject-repository }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
         INPUT_CAPSULE_FOLLOWUP: ${{ inputs.capsule-followup }}
+        INPUT_BUNDLE_FOLLOWUP: ${{ inputs.bundle-followup }}
         GITHUB_WORKSPACE: ${{ github.workspace }}
         GITHUB_REPOSITORY: ${{ github.repository }}
         GITHUB_ACTION_PATH: ${{ github.action_path }}

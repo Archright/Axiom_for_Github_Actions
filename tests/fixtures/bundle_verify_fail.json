@@ -1,0 +1,17 @@
+{
+  "schema": "axiom.evidence-bundle.verify.v1",
+  "exitCode": 1,
+  "legs": [
+    {"name": "bundleContent", "status": "PASS", "detail": "1 cert(s), 1 source file(s); digests recomputed"},
+    {"name": "certEvidence", "status": "FAIL", "detail": "evidenceId does not recompute"},
+    {"name": "subjectBinding", "status": "PASS", "detail": "sources/ bytes, treeDigest, subjectId and cert sourceHash agree"},
+    {"name": "kernel", "status": "NOT_CHECKED", "detail": "not requested (--kernel)"},
+    {"name": "provenance", "status": "NOT_CHECKED", "detail": "no --attestation input"},
+    {"name": "mergeAuthority", "status": "NOT_CHECKED", "detail": "no --check-runs / --ruleset input"}
+  ],
+  "requiredLegs": ["bundleContent", "certEvidence", "subjectBinding"],
+  "evidenceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "provenanceDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "bundleDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "certCount": 1
+}

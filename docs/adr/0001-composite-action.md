@@ -178,6 +178,57 @@ mechanism and consumes the surfaces as a non-authority follow-up:
 - CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.8.0` and asserts
   the honest `not-produced` capsule outcome with verdict/exit unchanged.
 
+## Amendment (2026-12-28): P4 B3 Evidence Bundle v2 consumption (v0.9.0)
+
+Core v0.9.0 ships the standalone `evidence-verify` binary in the release
+bundle (root `evidence-verify`, digest-bound by
+`manifest.evidenceVerifierSha256`, optional `manifest.verifierBuildId`) and
+lands the canonical admission export transition (evidence bundle v2 section
+11.2a / productization contract section 1b amendment):
+
+- `evidence-verify export <state> <owner/repo> <commit> <base-sha>
+  <subject-root> <out-dir> --canonical-export <dir> --propositions <path> ...`
+  consumes the canonical admission export set produced by `ax cert export`
+  instead of walking the vault; the certificate bodies do not persist the
+  canonical proposition text, so the caller supplies the
+  `propositionHash` -> `canonicalProposition` map from the proof state.
+- `evidence-verify verify <bundle-dir> --profile core --json` requires the
+  bundle legs only (`bundleContent`, `certEvidence`, `subjectBinding`) and
+  emits `axiom.evidence-bundle.verify.v1` with `requiredLegs`; a required
+  non-PASS leg (`NOT_CHECKED`/`SKIPPED`) is FAIL (exit 1), and `--require-leg`
+  adds individual required legs. Exit codes are 0 PASS, 1 FAIL, 2 usage/IO,
+  3 KERNEL_SKIPPED.
+
+The Action keeps its Composite Action mechanism and consumes the surface as an
+opt-in, non-authority follow-up:
+
+- `scripts/lib/ci_bundle.sh` gates on the verified manifest version
+  (`X.Y.Z >= 0.9.0` with a 64-hex `evidenceVerifierSha256`) and the
+  in-contract prove outcome (exit 0/1 with a persisted state), validates the
+  extracted `evidence-verify` digest against the manifest, and runs
+  `ax cert export --json` (targets = proof-state sealed `canonicalEvidence`
+  keys) -> `ax cert verify-export --json` -> `evidence-verify export
+  --canonical-export <dir>` -> `evidence-verify verify --profile core --json`.
+  Every document is validated fail-closed (`axiom.cert-export.v1`,
+  `axiom.cert-verify-export.v1`, `axiom.evidence-bundle.verify.v1`); any
+  refusal or non-PASS verdict yields `bundle-status=not-produced` and removes
+  the `evidence-bundle/` directory.
+- Eight outputs (`bundle-status`, `bundle-path`, `bundle-verify-exit`,
+  `bundle-evidence-digest`, `bundle-provenance-digest`, `bundle-digest`,
+  `bundle-cert-count`, `bundle-required-legs`) and the `bundle-summary.json` /
+  `diagnostic.json.bundle` summary expose Core's validated fields verbatim;
+  `bundle-status` is `produced` only when all steps PASS (`not-produced`
+  otherwise, `not-attempted` when not eligible or opt-in is off, `unsupported`
+  before `v0.9.0`).
+- Non-authority: bundle results never change `verdict`, `exit-code`, or the
+  step/job outcome; the bundle verify outcome verifies a bundle directory
+  (self-consistency and certificate identity recomputation), not the subject,
+  and is never mapped into `runOutcome.verdict`. `--profile core` leaves
+  `kernel`, `provenance`, and `mergeAuthority` `NOT_CHECKED`; the adapter never
+  promotes them and does not run `--kernel` or call the checks/ruleset APIs.
+- CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.0` and asserts
+  the bundle follow-up summary with verdict/exit unchanged.
+
 ## Follow-up
 
 Revisit a reusable workflow only if job orchestration or mandatory job layout

@@ -22,6 +22,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/ci_diagnostics.sh"
 # shellcheck source=lib/ci_capsule.sh
 . "$SCRIPT_DIR/lib/ci_capsule.sh"
+# shellcheck source=lib/ci_bundle.sh
+. "$SCRIPT_DIR/lib/ci_bundle.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
@@ -34,6 +36,14 @@ CAPSULE_CLAIM_STATUS=""
 CAPSULE_ASSESSMENT_COMPLETENESS=""
 CAPSULE_CLAIM_ASSESSMENTS=""
 CAPSULE_PROVENANCE_STATUS=""
+BUNDLE_STATUS="not-attempted"
+BUNDLE_PATH=""
+BUNDLE_VERIFY_EXIT=""
+BUNDLE_EVIDENCE_DIGEST=""
+BUNDLE_PROVENANCE_DIGEST=""
+BUNDLE_BUNDLE_DIGEST=""
+BUNDLE_CERT_COUNT=""
+BUNDLE_REQUIRED_LEGS=""
 
 write_output() {
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -58,6 +68,14 @@ fail() {
   write_output capsule-assessment-completeness ""
   write_output capsule-claim-assessments ""
   write_output capsule-provenance-status ""
+  write_output bundle-status ""
+  write_output bundle-path ""
+  write_output bundle-verify-exit ""
+  write_output bundle-evidence-digest ""
+  write_output bundle-provenance-digest ""
+  write_output bundle-digest ""
+  write_output bundle-cert-count ""
+  write_output bundle-required-legs ""
   if [ -n "$DIAG_DIR" ] && [ -d "$DIAG_DIR" ]; then
     printf '%s\n' "$msg" > "$DIAG_DIR/adapter-error.txt"
   fi
@@ -90,6 +108,14 @@ finalize_outputs() {
   write_output capsule-assessment-completeness "${12}"
   write_output capsule-claim-assessments "${13}"
   write_output capsule-provenance-status "${14}"
+  write_output bundle-status "${15}"
+  write_output bundle-path "${16}"
+  write_output bundle-verify-exit "${17}"
+  write_output bundle-evidence-digest "${18}"
+  write_output bundle-provenance-digest "${19}"
+  write_output bundle-digest "${20}"
+  write_output bundle-cert-count "${21}"
+  write_output bundle-required-legs "${22}"
 }
 
 TAG="${INPUT_AXIOM_RELEASE_TAG:-}"
@@ -99,6 +125,9 @@ ARTIFACT_NAME="${INPUT_ARTIFACT_NAME:-axiom-diagnostic}"
 # sets the `capsule-followup` input to `true` (or `1`). Any other value leaves
 # it unattempted; no capsule command is invoked.
 CAPSULE_FOLLOWUP_INPUT="${INPUT_CAPSULE_FOLLOWUP:-false}"
+# P4 B3 opt-in (default off): the Evidence Bundle follow-up runs only when the
+# caller sets the `bundle-followup` input to `true` (or `1`).
+BUNDLE_FOLLOWUP_INPUT="${INPUT_BUNDLE_FOLLOWUP:-false}"
 
 [ -n "$TAG" ] || fail "input axiom-release-tag is required"
 [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
@@ -222,6 +251,8 @@ MANIFEST_BUNDLE_SHA="$(jq -er '.bundleSha256' "$ASSETS_DIR/manifest.json" 2>/dev
 MANIFEST_SOURCE_SHA="$(jq -er '.sourceCommit' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_BIN_SHA="$(jq -er '.binarySha256' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 MANIFEST_RUNTIME_CONTRACT_SHA="$(jq -r '.runtimeContractSha256 // ""' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
+MANIFEST_EVIDENCE_VERIFIER_SHA="$(jq -r '.evidenceVerifierSha256 // ""' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
+MANIFEST_VERIFIER_BUILD_ID="$(jq -r '.verifierBuildId // ""' "$ASSETS_DIR/manifest.json" 2>/dev/null || true)"
 
 [ "$MANIFEST_SCHEMA" = "axiom.release-bundle.manifest.v1" ] || fail "unexpected manifest schemaVersion '$MANIFEST_SCHEMA'"
 [ "$MANIFEST_TAG" = "$TAG" ] || fail "manifest tag '$MANIFEST_TAG' != requested tag '$TAG'"
@@ -234,6 +265,18 @@ MANIFEST_RUNTIME_CONTRACT_SHA="$(jq -r '.runtimeContractSha256 // ""' "$ASSETS_D
 if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
   [[ "$MANIFEST_RUNTIME_CONTRACT_SHA" =~ ^[0-9a-f]{64}$ ]] \
     || fail "manifest runtimeContractSha256 is not a 64-hex sha256"
+fi
+# v0.9.0 section 1b amendment: the bundle ships the standalone evidence
+# verifier at the archive root, digest-bound by manifest.evidenceVerifierSha256
+# (optional verifierBuildId). A manifest that declares the field must match the
+# extracted binary; a release without the field has no verifier surface.
+if [ -n "$MANIFEST_EVIDENCE_VERIFIER_SHA" ]; then
+  [[ "$MANIFEST_EVIDENCE_VERIFIER_SHA" =~ ^[0-9a-f]{64}$ ]] \
+    || fail "manifest evidenceVerifierSha256 is not a 64-hex sha256"
+fi
+if [ -n "$MANIFEST_VERIFIER_BUILD_ID" ]; then
+  [[ "$MANIFEST_VERIFIER_BUILD_ID" =~ ^[0-9a-f]{64}$ ]] \
+    || fail "manifest verifierBuildId is not a 64-hex sha256"
 fi
 
 # SHA256SUMS is a secondary integrity check (not a trust root).
@@ -270,6 +313,13 @@ chmod +x "$AX_BIN"
 
 AX_SHA="$(sha256sum "$AX_BIN" | awk '{print $1}')"
 [ "$AX_SHA" = "$MANIFEST_BIN_SHA" ] || fail "extracted ax sha256 does not match manifest binarySha256"
+if [ -n "$MANIFEST_EVIDENCE_VERIFIER_SHA" ]; then
+  [ -f "$BUNDLE_ROOT/evidence-verify" ] \
+    || fail "manifest evidenceVerifierSha256 is set but evidence-verify is missing from the bundle"
+  chmod +x "$BUNDLE_ROOT/evidence-verify"
+  bundle_verifier_check "$BUNDLE_ROOT" "$MANIFEST_EVIDENCE_VERIFIER_SHA" \
+    || fail "extracted evidence-verify sha256 does not match manifest evidenceVerifierSha256"
+fi
 
 ( cd "$BUNDLE_ROOT" && "$AX_BIN" version ) > "$DIAG_DIR/ax-version.txt" 2>&1 || {
   cat "$DIAG_DIR/ax-version.txt" >&2
@@ -490,6 +540,55 @@ else
   CAPSULE_STATUS="$(jq -r '.status' "$CAPSULE_SUMMARY")"
 fi
 
+# --- 3d. Optional Core Evidence Bundle v2 (P4 B3, v0.9.0+, opt-in) ----------
+# Non-authority: a separate follow-up chain after an in-contract prove run.
+# The chain consumes Core's canonical admission export (`ax cert export`) and
+# projects it into an Evidence Bundle v2 via the shipped standalone
+# `evidence-verify`, then verifies the bundle with `--profile core` (bundle-
+# only legs). It never changes the verdict or exit code and never promotes a
+# leg status. Opt-in: the `bundle-followup` input defaults to false.
+BUNDLE_SUMMARY="$DIAG_DIR/bundle-summary.json"
+if [ "$ACCOUNTING_BROKEN" = "false" ]; then
+  bundle_consume "$BUNDLE_ROOT" "$AX_BIN" "$STATE_DIR" "$STATE_SRC" "$DIAG_DIR" \
+    "$MANIFEST_VERSION" "$AX_EXIT" "$STATE_PRESENT" "$BUNDLE_FOLLOWUP_INPUT" \
+    "$SUBJECT_REPOSITORY" "$SUBJECT_COMMIT" "$SUBJECT_DIR" \
+    "$MANIFEST_EVIDENCE_VERIFIER_SHA" "$MANIFEST_VERIFIER_BUILD_ID"
+else
+  BUNDLE_STATUS="not-attempted"
+  BUNDLE_PATH=""
+  BUNDLE_VERIFY_EXIT=""
+  BUNDLE_EVIDENCE_DIGEST=""
+  BUNDLE_PROVENANCE_DIGEST=""
+  BUNDLE_BUNDLE_DIGEST=""
+  BUNDLE_CERT_COUNT=""
+  BUNDLE_REQUIRED_LEGS=""
+  BUNDLE_SUPPORTED_JSON="false"
+  if bundle_version_supported "$MANIFEST_VERSION" \
+    && [[ "$MANIFEST_EVIDENCE_VERIFIER_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+    BUNDLE_SUPPORTED_JSON="true"
+  fi
+  BUNDLE_OPTIN_JSON="false"
+  case "$BUNDLE_FOLLOWUP_INPUT" in true|1) BUNDLE_OPTIN_JSON="true" ;; esac
+  jq -n --argjson supported "$BUNDLE_SUPPORTED_JSON" --argjson opt_in "$BUNDLE_OPTIN_JSON" \
+    --arg verifier_sha "$MANIFEST_EVIDENCE_VERIFIER_SHA" \
+    --arg verifier_build_id "$MANIFEST_VERIFIER_BUILD_ID" '{
+      optIn: $opt_in,
+      supported: $supported,
+      attempted: false,
+      status: "not-attempted",
+      bundlePath: "",
+      verifier: {sha256: $verifier_sha, buildId: $verifier_build_id},
+      canonicalExport: {present: false, valid: false, exitCode: null, verdict: null,
+                        certificateSetDigest: null, certificateCount: null},
+      canonicalExportVerification: {present: false, valid: false, exitCode: null, verdict: null},
+      export: {present: false, valid: false, exitCode: null, detail: null},
+      verify: {present: false, valid: false, exitCode: null, evidenceDigest: null,
+               provenanceDigest: null, bundleDigest: null, certCount: null,
+               requiredLegs: null, legs: null}
+    }' > "$BUNDLE_SUMMARY"
+  BUNDLE_STATUS="$(jq -r '.status' "$BUNDLE_SUMMARY")"
+fi
+
 # --- 4. Diagnostic artifact + outputs ----------------------------------------
 jq -n \
   --arg axiom_release_tag "$TAG" \
@@ -509,8 +608,11 @@ jq -n \
   --arg runtime_contract_sha256 "$MANIFEST_RUNTIME_CONTRACT_SHA" \
   --argjson ci_result_valid "$CI_RESULT_VALID" \
   --argjson state_persisted "$STATE_PRESENT" \
+  --arg evidence_verifier_sha256 "$MANIFEST_EVIDENCE_VERIFIER_SHA" \
+  --arg verifier_build_id "$MANIFEST_VERIFIER_BUILD_ID" \
   --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
   --slurpfile capsule_summary "$CAPSULE_SUMMARY" \
+  --slurpfile bundle_summary "$BUNDLE_SUMMARY" \
   '{
     schemaVersion: "axiom.github.diagnostic.v1",
     axiomRelease: {
@@ -520,7 +622,9 @@ jq -n \
       manifestSha256: $manifest_sha256,
       axSha256: $ax_sha256,
       sourceCommit: $source_commit,
-      runtimeContractSha256: $runtime_contract_sha256
+      runtimeContractSha256: $runtime_contract_sha256,
+      evidenceVerifierSha256: $evidence_verifier_sha256,
+      verifierBuildId: $verifier_build_id
     },
     subject: {
       repository: $subject_repository,
@@ -539,7 +643,8 @@ jq -n \
     },
     statePersisted: $state_persisted,
     diagnostics: ($diagnostics_summary[0] // null),
-    capsule: ($capsule_summary[0] // null)
+    capsule: ($capsule_summary[0] // null),
+    bundle: ($bundle_summary[0] // null)
   }' > "$DIAG_DIR/diagnostic.json" \
   || fail "failed to write diagnostic.json"
 
@@ -570,6 +675,11 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     else
       echo "| Core evidence capsule | not produced (\`$CAPSULE_STATUS\`; opt-in \`$CAPSULE_FOLLOWUP_INPUT\`) — non-authority |"
     fi
+    if [ "$BUNDLE_STATUS" = "produced" ]; then
+      echo "| Core evidence bundle | produced (\`evidence-verify verify --profile core\` PASS; certs \`$BUNDLE_CERT_COUNT\`; evidence \`$BUNDLE_EVIDENCE_DIGEST\`) — non-authority |"
+    else
+      echo "| Core evidence bundle | not produced (\`$BUNDLE_STATUS\`; opt-in \`$BUNDLE_FOLLOWUP_INPUT\`) — non-authority |"
+    fi
     echo ""
     if [ "$CI_RESULT_VALID" = "true" ]; then
       echo "The verdict above is Core's canonical \`runOutcome.verdict\` from \`ax report --ci-result\` (axiom.ci-result.v1), not an independent judgement by this Action."
@@ -586,7 +696,10 @@ finalize_outputs "$AX_EXIT" "$VERDICT" "$STATE_PATH" "$CI_RESULT_PATH" \
   "$CAPSULE_STATUS" "$CAPSULE_PATH" "$CAPSULE_VERDICT" \
   "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
   "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
-  "$CAPSULE_PROVENANCE_STATUS"
+  "$CAPSULE_PROVENANCE_STATUS" \
+  "$BUNDLE_STATUS" "$BUNDLE_PATH" "$BUNDLE_VERIFY_EXIT" \
+  "$BUNDLE_EVIDENCE_DIGEST" "$BUNDLE_PROVENANCE_DIGEST" "$BUNDLE_BUNDLE_DIGEST" \
+  "$BUNDLE_CERT_COUNT" "$BUNDLE_REQUIRED_LEGS"
 
 if [ "$ACCOUNTING_BROKEN" = "true" ]; then
   echo "::error::Axiom run accounting broken (ax prove exit $AX_EXIT; see diagnostic directory)"

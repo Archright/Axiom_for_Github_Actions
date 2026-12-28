@@ -1,0 +1,7 @@
+{
+  "schema": "axiom.cert-export.v1",
+  "verdict": "PASS",
+  "certificateSetDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "certificateCount": 2,
+  "diagnostics": []
+}

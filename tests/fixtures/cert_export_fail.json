@@ -1,0 +1,7 @@
+{
+  "schema": "axiom.cert-export.v1",
+  "verdict": "FAIL",
+  "certificateSetDigest": null,
+  "certificateCount": 0,
+  "diagnostics": ["CERT_BODY_MISSING"]
+}
