@@ -111,6 +111,7 @@ url=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o) shift; out="$1" ;;
+    --connect-timeout|--max-time) shift ;;
     --retry|--retry-delay) shift ;;
     http*) url="$1" ;;
   esac
@@ -175,6 +176,7 @@ expect_eq "download URL derived from manifest (not hardcoded)" \
   "$(head -1 "$FAKE_CURL_LOG")" \
   "https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip"
 expect_pass "AXIOM_Z3_PATH exported in runtime-env.sh" grep -q 'AXIOM_Z3_PATH=' "$RUNTIME_OK/runtime-env.sh"
+expect_pass "z3 binary dir prepended to PATH in runtime-env.sh" grep -q 'export PATH=' "$RUNTIME_OK/runtime-env.sh"
 expect_eq "conditional nim recorded as skipped (not provisioned)" \
   "$(jq -r '.components[] | select(.name=="nim") | .action' "$DIAG_OK/runtime-bootstrap.json")" "skipped"
 expect_eq "not-required jq never included" \

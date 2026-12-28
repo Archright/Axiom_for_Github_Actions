@@ -269,7 +269,7 @@ runtime_bootstrap() {
           continue
         fi
         pcre_deb="$runtime_dir/$(basename "${pcre_url%%\?*}")"
-        if ! curl -fsSL --retry 3 --retry-delay 2 -o "$pcre_deb" "$pcre_url"; then
+        if ! curl -fsSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 -o "$pcre_deb" "$pcre_url"; then
           jq -cn --arg name "$name" --arg req "$requirement" \
             '{name:$name, requirement:$req, action:"blocked", reason:"libpcre3 pinned asset download failed"}' \
             >> "$items_tmp"
@@ -363,7 +363,7 @@ runtime_bootstrap() {
           continue
         fi
         z3_asset="$runtime_dir/$asset_name"
-        if ! curl -fsSL --retry 3 --retry-delay 2 -o "$z3_asset" "$z3_url"; then
+        if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -o "$z3_asset" "$z3_url"; then
           jq -cn --arg name "$name" --arg req "$requirement" \
             '{name:$name, requirement:$req, action:"blocked", reason:"z3 pinned asset download failed"}' \
             >> "$items_tmp"
@@ -402,7 +402,15 @@ runtime_bootstrap() {
           continue
         fi
         chmod +x "$z3_bin"
+        # Export both the Core-resolved AXIOM_Z3_PATH and the binary directory
+        # on PATH: Core's preflight/solver code resolves AXIOM_Z3_PATH first,
+        # while some prove sub-paths fall back to a bare `z3` lookup on PATH.
+        # Both point at the same manifest-verified binary extracted into the
+        # temp runtime directory.
+        local z3_dir
+        z3_dir="$(dirname "$z3_bin")"
         printf 'export AXIOM_Z3_PATH=%q\n' "$z3_bin" >> "$env_file"
+        printf 'export PATH=%q:"$PATH"\n' "$z3_dir" >> "$env_file"
         jq -cn --arg name "$name" --arg req "$requirement" --arg source_url "$z3_url" --arg path "$z3_bin" \
           '{name:$name, requirement:$req, action:"provisioned", reason:"pinned z3 extracted; AXIOM_Z3_PATH exported", source:$source_url, path:$path}' \
           >> "$items_tmp"
