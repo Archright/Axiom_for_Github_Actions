@@ -269,18 +269,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Core's documented runtime includes libpcre3; the hosted image does not
-      # ship it by default and the Action does not provision a runtime.
-      # Releases with the CI contract also check Z3 4.13.3 via preflight.
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpcre3
-          curl -fsSL --retry 3 -o /tmp/z3.zip \
-            https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
-          echo "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f  /tmp/z3.zip" | sha256sum -c -
-          unzip -q -o /tmp/z3.zip -d /tmp/z3
-          sudo install -m 0755 /tmp/z3/z3-*/bin/z3 /usr/local/bin/z3
-
       - id: axiom
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
@@ -312,7 +300,8 @@ the REQUIRED components from Core's own manifest (`officialSource` and pinned
 `sha256` assets; no adapter-side version table):
 
 - `z3`: the pinned archive is downloaded, digest-checked, extracted under
-  `$RUNNER_TEMP/axiom-integration/runtime`, and exported as `AXIOM_Z3_PATH`.
+  `$RUNNER_TEMP/axiom-integration/runtime`, exported as `AXIOM_Z3_PATH`, and
+  its `bin/` directory prepended to `PATH` for prove solver subpaths.
 - `libpcre3`: when absent from the runner, the pinned package is downloaded,
   digest-checked, staged (not extracted onto `/`, avoiding the merged-usr
   symlink hazard), copied into `/usr/lib/x86_64-linux-gnu`, and `ldconfig` is
@@ -334,12 +323,13 @@ written to `runtime-bootstrap.json` in the diagnostic artifact
 
 Legacy releases (no `runtimeContractSha256`) have no runtime contract; callers
 still need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and `libpcre3` on
-the runner. For lanes that execute proofs, the Core-documented toolchain
-(Nim 2.2.10, Z3 4.13.3, Lean 4.33.0) and replay dependencies are also
-required. On releases carrying the CI contract, `ax version --preflight --json`
-enforces the Core runtime contract (REQUIRED components on `linux-x86_64`:
-`z3` 4.13.3, `git`, `libpcre3`) before `ax prove` runs (see
-`docs/integration-contract.md` §4–§5).
+the runner. For lanes that require the CONDITIONAL components (Nim replay /
+Lean kernel), the Core-documented toolchain (Nim 2.2.10, Lean 4.33.0) and
+replay dependencies remain runner prerequisites; the adapter records them as
+skipped and never provisions them. On releases carrying the CI contract,
+`ax version --preflight --json` enforces the Core runtime contract (REQUIRED
+components on `linux-x86_64`: `z3` 4.13.3, `git`, `libpcre3`) before
+`ax prove` runs (see `docs/integration-contract.md` §4–§5).
 
 ## What this Action does not do
 

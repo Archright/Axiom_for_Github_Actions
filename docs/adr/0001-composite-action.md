@@ -114,9 +114,12 @@ Negative / constraints:
 - The `gh` CLI and `jq` must exist on the runner (standard on GitHub-hosted
   ubuntu runners).
 - P1/P2/P3/P5 are released in official v0.7.2, P6 (optional Core-resolved
-  diagnostics) in official v0.7.3, and P4 A2 (evidence-capsule CLI surfaces)
-  in official v0.8.0; all are consumed by the adapter in `ci-result` mode as
-  non-authority additions. Evidence Bundle v2 remains a Core-side gap.
+  diagnostics) in official v0.7.3, P4 A2 (evidence-capsule CLI surfaces)
+  in official v0.8.0, and P4 B2/B3 (standalone `evidence-verify` and canonical
+  Evidence Bundle v2 chain) in official v0.9.0/v0.9.1; all are consumed by the
+  adapter in `ci-result` mode as non-authority additions. Runtime bootstrap is
+  manifest-driven from the verified Core runtime contract; CONDITIONAL
+  `nim`/`lean` remain caller-provided.
 
 ## Amendment (2026-12-27): P6 diagnostics consumption (v0.7.3)
 
@@ -233,8 +236,51 @@ opt-in, non-authority follow-up:
 - CI (`smoke`, `real-subject`, `pinned-consumer`) pins `v0.9.1` and asserts
   the bundle follow-up summary with verdict/exit unchanged.
 
+## Amendment (2026-12-29): Core runtime contract bootstrap
+
+Core `v0.9.1` ships `config/runtime/axiom.runtime-contract.json`
+(`axiom.runtime-contract.v1`), digest-bound by `manifest.runtimeContractSha256`,
+listing REQUIRED and CONDITIONAL components with `officialSource` and pinned
+`sha256` assets. Core's contract explicitly leaves installation to the consumer
+(the internal `setup-axiom-toolchain` action is not a public interface). The
+adapter now consumes the verified manifest to provision REQUIRED components —
+still without deciding readiness (Core `ax version --preflight --json` is the
+final authority):
+
+- `scripts/lib/ci_runtime.sh`: fail-closed contract validation, manifest-driven
+  asset URL derivation, and provisioning. `z3` is extracted under `$RUNNER_TEMP`
+  and exported via `AXIOM_Z3_PATH` plus `PATH`; `libpcre3` is installed from the
+  pinned `.deb` only when absent from the host; `git` is presence-only;
+  CONDITIONAL `nim`/`lean` are recorded as skipped and never provisioned.
+- `scripts/run-axiom.sh` reorders contract verification + provisioning before
+  `ax version`/preflight; `diagnostic.json.runtimeBootstrap` records the summary.
+- Refuted implementation assumptions: (a) `LD_LIBRARY_PATH` for a temp `.deb`
+  extraction cannot satisfy Core's `ldconfig -p`/canonical-dir preflight probe,
+  so libpcre3 materialization into `/usr/lib/x86_64-linux-gnu` + `ldconfig`
+  requires root/sudo and is documented honestly; (b) `nim`/`lean` assets are
+  not uniformly resolvable (lean's pinned asset is an elan installer under a
+  different repo) and the adapter has no lane-selection path, so they stay out
+  of scope; (c) CI's pinned-consumer must be re-pinned after the adapter merge
+  and its manual install step removed.
+- CI smoke/real-subject/pinned-consumer no longer manually install libpcre3 or
+  z3; clean Ubuntu 24.04 runs provision them from the verified Core manifest.
+
 ## Follow-up
 
-Revisit a reusable workflow only if job orchestration or mandatory job layout
-becomes a requirement. Revisit an `--artifact`-style richer diagnostic only
-after Core publishes the related interfaces.
+Revisit a reusable workflow now that the runtime bootstrap slice is done:
+the caller-side setup burden is reduced to checkout + one Action step, and a
+reusable workflow can centralize `runs-on: ubuntu-24.04`, caller-repository
+checkout (`actions/checkout` defaults to the caller repository), least
+permission (`permissions: contents: read`), and the composite Action call pinned
+by full 64-hex commit SHA. Limitations to keep explicit: called workflows can
+only downgrade `GITHUB_TOKEN` (composite actions have no `permissions` key and
+run under the job token); `secrets: inherit` is scoped to same org/enterprise;
+fork PRs get read-only tokens/no secrets; reusable-workflow required checks
+report as `<job> / <reusable job>`; and wrapper adoption changes job/check
+structure. Keep the Composite Action as the low-level interface and do not
+claim the wrapper is a transparent drop-in replacement.
+
+Revisit an `--artifact`-style richer diagnostic only after Core publishes the
+related interfaces. Keep `nim`/`lean` provisioning out of the adapter until
+Core exposes honest lane selection; SHA-256 subject binding and proposals commit
+ergonomics remain Core follow-ups (tracked in issue #20).

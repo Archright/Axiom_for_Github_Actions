@@ -1,11 +1,10 @@
 # Integration Contract
 
 Status: **Current adapter contract**, derived from observed Axiom Core behavior at
-release **v0.8.0** (tag `v0.8.0`, source commit
-`01d1055f90c13b4db51c62e2b34dd7722fcca4bb`, 2026-12-28, immutable), previous
-releases **v0.7.3** (`9ca38028...`, 2026-12-27), **v0.7.2** (`7b113013...`,
-2026-12-27) and **v0.7.1** (`ef41100e...`, 2026-12-09), plus the Core contract
-documents (`docs/spec/ci_result_contract.md` §3.8,
+release **v0.9.1** (tag `v0.9.1`, source commit
+`0e86d5e04351f294c3eeffa477e148e2b57438ef`, 2026-12-28, immutable), building on
+releases **v0.9.0**, **v0.8.1**, **v0.8.0**, **v0.7.3**, **v0.7.2** and
+**v0.7.1**, plus the Core contract documents (`docs/spec/ci_result_contract.md` §3.8,
 `docs/spec/runtime_contract.md`, `docs/spec/evidence_capsule_contract.md`
 §3.4/§4.4, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, and
 `docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json`). Items marked
@@ -199,6 +198,11 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   §1.6.2)
 - `capsule-summary.json` (same capsule summary, also stored as a standalone
   file)
+- `runtime-bootstrap.json` (`axiom.github.runtime-bootstrap.v1`): the adapter's
+  manifest-driven provisioning summary (per-component `action`: `provisioned`,
+  `present`, `skipped`, `blocked`; contract sha256; provisioned count)
+- `diagnostics-summary.json`: adapter-side annotation emission summary (also
+  embedded as `diagnostic.json.diagnostics`)
 - `attestation-verified.json` (output of `gh attestation verify --format json`)
 - `ax-version.txt`
 - `ax_prove.log`
