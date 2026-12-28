@@ -282,7 +282,9 @@ capsule_consume() {
           CAPSULE_CLAIM_ASSESSMENTS="$(jq -c '.claimAssessments' "$verify_json")"
           CAPSULE_PROVENANCE_STATUS="$(jq -r '.provenanceAnchorStatus' "$verify_json")"
           # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
-          : "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS"
+          : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+            "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+            "$CAPSULE_PROVENANCE_STATUS"
         fi
       fi
       if [ "$verify_valid_json" = "true" ] && [ "$CAPSULE_VERDICT" = "PASS" ] && [ "$verify_exit" = "0" ]; then
@@ -297,6 +299,10 @@ capsule_consume() {
         CAPSULE_ASSESSMENT_COMPLETENESS=""
         CAPSULE_CLAIM_ASSESSMENTS=""
         CAPSULE_PROVENANCE_STATUS=""
+        # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
+        : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+          "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+          "$CAPSULE_PROVENANCE_STATUS"
         rm -rf "$out_dir"
       fi
     else
@@ -308,6 +314,10 @@ capsule_consume() {
       CAPSULE_ASSESSMENT_COMPLETENESS=""
       CAPSULE_CLAIM_ASSESSMENTS=""
       CAPSULE_PROVENANCE_STATUS=""
+      # shellcheck disable=SC2034  # globals consumed by run-axiom.sh
+      : "$CAPSULE_VERDICT" "$CAPSULE_CAPSULE_INTEGRITY" "$CAPSULE_CLAIM_STATUS" \
+        "$CAPSULE_ASSESSMENT_COMPLETENESS" "$CAPSULE_CLAIM_ASSESSMENTS" \
+        "$CAPSULE_PROVENANCE_STATUS"
       rm -rf "$out_dir"
     fi
   fi
