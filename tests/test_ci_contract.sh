@@ -176,6 +176,46 @@ jq '.components = []' "$PRE_JSON" > "$TMP/pre_empty_components.json"
 expect_fail "rejects READY document with no component results" \
   runtime_preflight_validate "$TMP/pre_empty_components.json" "$VER" linux-x86_64
 
+# Lane-aware preflight validation (rust-lane): the document must echo the
+# requested lane and every selected component (charon/rustup/lean) must be
+# checked and OK.
+jq '.lanes = ["rust-lane"] | .components += [
+      {name: "charon", requirement: "CONDITIONAL", requiredFor: ["rust-lane"], condition: "",
+       expectedVersion: "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)", versionMatch: "exact-line",
+       probe: "charon version", officialSource: "https://github.com/Archright/Axiom/releases/tag/supply-pins-charon-0.1.281-79801650",
+       sourceAssetSha256: [], failureReason: "charon missing", checked: true, present: true,
+       observed: "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)", ok: true, status: "OK"},
+      {name: "rustup", requirement: "CONDITIONAL", requiredFor: ["rust-lane"], condition: "",
+       expectedVersion: "nightly-2026-09-17", versionMatch: "rustup-toolchain",
+       probe: "rustup toolchain list", officialSource: "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init",
+       sourceAssetSha256: [], failureReason: "rustup missing", checked: true, present: true,
+       observed: "nightly-2026-09-17", ok: true, status: "OK"},
+      {name: "lean", requirement: "CONDITIONAL", requiredFor: ["lean-kernel-verify", "claim-v2-replay", "rust-lane"], condition: "",
+       expectedVersion: "4.33.0", versionMatch: "output-contains",
+       probe: "lake --version or lean --version", officialSource: "https://github.com/leanprover/lean4/releases/tag/v4.33.0",
+       sourceAssetSha256: [], failureReason: "lean missing", checked: true, present: true,
+       observed: "Lake version 4.33.0", ok: true, status: "OK"}
+    ]' "$PRE_JSON" > "$TMP/pre_rust_lane.json"
+expect_pass "valid READY rust-lane runtime-preflight document" \
+  runtime_preflight_validate "$TMP/pre_rust_lane.json" "$VER" linux-x86_64 rust-lane
+expect_fail "rust-lane document rejected when no lane was requested" \
+  runtime_preflight_validate "$TMP/pre_rust_lane.json" "$VER" linux-x86_64
+expect_fail "no-lane document rejected when rust-lane was requested" \
+  runtime_preflight_validate "$PRE_JSON" "$VER" linux-x86_64 rust-lane
+jq '.lanes = ["rust-lane", "claim-v2-replay"]' "$TMP/pre_rust_lane.json" > "$TMP/pre_rust_extra_lane.json"
+expect_fail "rejects rust-lane document echoing an unrequested extra lane" \
+  runtime_preflight_validate "$TMP/pre_rust_extra_lane.json" "$VER" linux-x86_64 rust-lane
+jq '(.components[] | select(.name == "charon") | .ok) = false | (.components[] | select(.name == "charon") | .status) = "BLOCKED"' \
+  "$TMP/pre_rust_lane.json" > "$TMP/pre_rust_charon_blocked.json"
+expect_fail "rejects rust-lane READY document with blocked charon" \
+  runtime_preflight_validate "$TMP/pre_rust_charon_blocked.json" "$VER" linux-x86_64 rust-lane
+jq '.components |= map(select(.name != "charon"))' "$TMP/pre_rust_lane.json" > "$TMP/pre_rust_no_charon.json"
+expect_fail "rejects rust-lane READY document without a charon record" \
+  runtime_preflight_validate "$TMP/pre_rust_no_charon.json" "$VER" linux-x86_64 rust-lane
+jq '(.components[] | select(.name == "rustup") | .checked) = false' "$TMP/pre_rust_lane.json" > "$TMP/pre_rust_rustup_unchecked.json"
+expect_fail "rejects rust-lane READY document with unchecked rustup" \
+  runtime_preflight_validate "$TMP/pre_rust_rustup_unchecked.json" "$VER" linux-x86_64 rust-lane
+
 if [ "$failures" -ne 0 ]; then
   echo "ci_contract tests: $failures failure(s)" >&2
   exit 1

@@ -64,6 +64,8 @@ full-length commit SHAs).
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
 | `subject-repository` | Optional authoritative subject repository slug (default: `github.repository`). Set when the subject is a different repository than the caller. |
+| `runtime-lane` | Optional Core runtime lane passed to `ax version --preflight --lane <lane>` and used to select the CONDITIONAL components the contract declares for it. Allowed: empty (default) or `rust-lane`. Empty selects `rust-lane` automatically when the subject checkout contains `Cargo.toml` (matching Core's `--project` dispatch); non-Cargo subjects keep the no-lane preflight. |
+| `scope-lock-path` | Optional workspace-relative path to a customer verification scope lock (`data/verification_scope.lock` schema v3). When set, the file is seeded verbatim into the state root at `data/verification_scope.lock` instead of the bundle's topic-neutral lock. Core remains the validator. |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 | `capsule-followup` | Opt-in for the optional Core evidence-capsule follow-up (default `false`). Set to `true` to run `ax cert capsule-export` and, only on export PASS, `ax cert capsule-verify --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
 | `bundle-followup` | Opt-in for the optional Core Evidence Bundle v2 follow-up (default `false`, v0.9.0+). Set to `true` to run `ax cert export --json`, `ax cert verify-export --json`, `evidence-verify export --canonical-export <dir>`, and `evidence-verify verify <bundle> --profile core --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
@@ -310,25 +312,51 @@ the REQUIRED components from Core's own manifest (`officialSource` and pinned
   refusal (`runtime-bootstrap.json` `status=blocked`) and proceeds to Core
   preflight, which fails closed with its own blocker.
 - `git`: presence check only; not provisioned.
-- `CONDITIONAL` components (`nim`, `lean`): not provisioned in this slice and
-  recorded as `skipped`; the adapter does not derive lanes for them.
+- `CONDITIONAL` components not selected by the requested lane (for example
+  `nim`, and `lean` when its lane is not selected): recorded as `skipped` and
+  never provisioned.
+
+### Rust lane (`runtime-lane: rust-lane`, or automatic for a Cargo subject)
+
+When `rust-lane` is selected, the adapter also provisions the contract's
+CONDITIONAL components for that lane, still driven only by the verified
+contract's pins and digests:
+
+- `charon`: the pinned supply-pin tarball is downloaded from
+  `officialSource`, digest-checked, and `charon` + `charon-driver` are
+  extracted into `$RUNNER_TEMP/axiom-integration/runtime/charon-bin`. The
+  adapter verifies the first `charon version` line equals the contract's
+  `expectedVersion` (full identity pin) before exporting `AXIOM_CHARON_BIN` and
+  prepending the directory to `PATH`.
+- `rustup`: the pinned `rustup-init` archive is downloaded from
+  `officialSource`, digest-checked, and installs an isolated
+  `RUSTUP_HOME`/`CARGO_HOME` under the runtime directory with the contract's
+  pinned toolchain (minimal profile) plus `rustc-dev`, `llvm-tools`, and
+  `rust-src`. Both homes are exported so the pinned `charon-driver` resolves
+  the toolchain.
+- `lean`: the pinned elan installer is downloaded (tag derived from the
+  contract asset annotation), digest-checked, and installs
+  `leanprover/lean4:v<expectedVersion>` into an isolated `ELAN_HOME`; `lake
+  --version` must report the pinned version. `ELAN_HOME` is exported.
 
 Provisioning is fail-closed on an unknown contract schema, unsupported
-platform, missing pinned digest, download failure, or digest mismatch. The
-subject working tree is never touched. Core's
-`ax version --preflight --json` remains the final READY authority; the
-adapter never decides readiness from its own provisioning. The summary is
-written to `runtime-bootstrap.json` in the diagnostic artifact
-(`diagnostic.json.runtimeBootstrap`).
+platform, missing pinned digest, download failure, digest mismatch, identity
+mismatch, or incomplete toolchain. The subject working tree is never touched.
+Core's `ax version --preflight --json [--lane <lane>]` remains the final READY
+authority; the adapter never decides readiness from its own provisioning. The
+summary is written to `runtime-bootstrap.json` in the diagnostic artifact
+(`diagnostic.json.runtimeBootstrap`), and `diagnostic.json.runtimeLane` /
+`diagnostic.json.scopeLock` record the selected lane and lock source.
 
 Legacy releases (no `runtimeContractSha256`) have no runtime contract; callers
 still need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and `libpcre3` on
-the runner. For lanes that require the CONDITIONAL components (Nim replay /
+the runner. For lanes that require other CONDITIONAL components (Nim replay /
 Lean kernel), the Core-documented toolchain (Nim 2.2.10, Lean 4.33.0) and
 replay dependencies remain runner prerequisites; the adapter records them as
 skipped and never provisions them. On releases carrying the CI contract,
-`ax version --preflight --json` enforces the Core runtime contract (REQUIRED
-components on `linux-x86_64`: `z3` 4.13.3, `git`, `libpcre3`) before
+`ax version --preflight --json [--lane <lane>]` enforces the Core runtime
+contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3, `git`,
+`libpcre3`; plus `charon`, `rustup`, `lean` for `rust-lane`) before
 `ax prove` runs (see `docs/integration-contract.md` §4–§5).
 
 ## What this Action does not do
@@ -356,9 +384,10 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   subject verdict.
 - It does **not** provision the replay toolchain or dependency roots that
   `ax cert capsule-export` re-execution needs; export fails closed without
-  them. Runtime bootstrap covers only the `REQUIRED` components declared in
-  the verified Core runtime contract (z3, libpcre3, git presence); `nim` and
-  `lean` are not provisioned.
+  them. Runtime bootstrap covers the `REQUIRED` components declared in the
+  verified Core runtime contract (z3, libpcre3, git presence) plus, only when
+  `rust-lane` is selected, that lane's `charon`, `rustup`, and `lean`
+  components. `nim` and the Lean kernel/replay lanes are not provisioned.
 - It does **not** run `evidence-verify --kernel` or the full profile, and does
   not supply external GitHub observations for the `provenance` or
   `mergeAuthority` legs; the follow-up uses `--profile core` and never promotes

@@ -118,7 +118,11 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 printf '%s\n' "$url" >> "$FAKE_CURL_LOG"
-cp "$FAKE_CURL_SOURCE" "$out"
+if [ -n "${FAKE_CURL_DIR:-}" ]; then
+  cp "$FAKE_CURL_DIR/$(basename "${url%%\?*}")" "$out"
+else
+  cp "$FAKE_CURL_SOURCE" "$out"
+fi
 EOF
 cat > "$FAKE_BIN/unzip" <<'EOF'
 #!/usr/bin/env bash
@@ -211,6 +215,179 @@ else
 fi
 expect_eq "missing pinned sha blocks z3" \
   "$(jq -r '.components[] | select(.name=="z3") | .action' "$DIAG_NOSHA/runtime-bootstrap.json")" "blocked"
+
+# --- rust-lane contract + provisioning (charon / rustup / lean) --------------
+RUST_CONTRACT="$FIXTURES/runtime_contract_rust_lane.json"
+expect_pass "rust-lane runtime contract accepted (exact-line / rustup-toolchain)" \
+  runtime_contract_validate "$RUST_CONTRACT"
+expect_eq "rustup archive URL preserved" \
+  "$(runtime_contract_asset_url https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init rustup-init)" \
+  "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+expect_eq "charon tag URL resolves to supply-pin download asset" \
+  "$(runtime_contract_asset_url https://github.com/Archright/Axiom/releases/tag/supply-pins-charon-0.1.281-79801650 charon-0.1.281-79801650-linux-x86_64.tar.gz)" \
+  "https://github.com/Archright/Axiom/releases/download/supply-pins-charon-0.1.281-79801650/charon-0.1.281-79801650-linux-x86_64.tar.gz"
+
+RUST_CURL_DIR="$TMP/rustcurl"
+mkdir -p "$RUST_CURL_DIR"
+# charon supply-pin tarball: real tar.gz with fake charon + charon-driver.
+CHARON_SRC_DIR="$TMP/charon-src"
+mkdir -p "$CHARON_SRC_DIR"
+cat > "$CHARON_SRC_DIR/charon" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "version" ]; then
+  echo "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+  exit 0
+fi
+exit 1
+EOF
+printf '#!/usr/bin/env bash\nexit 0\n' > "$CHARON_SRC_DIR/charon-driver"
+chmod +x "$CHARON_SRC_DIR/charon" "$CHARON_SRC_DIR/charon-driver"
+tar -czf "$RUST_CURL_DIR/charon-0.1.281-79801650-linux-x86_64.tar.gz" -C "$CHARON_SRC_DIR" charon charon-driver
+
+# rustup-init: fake installer that creates an isolated rustup shim.
+cat > "$RUST_CURL_DIR/rustup-init" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "$CARGO_HOME/bin"
+cat > "$CARGO_HOME/bin/rustup" <<'INNER'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  toolchain)
+    if [ "${2:-}" = "list" ]; then
+      echo "nightly-2026-09-17-x86_64-unknown-linux-gnu (default)"
+      exit 0
+    fi
+    exit 1
+    ;;
+  component)
+    if [ "${2:-}" = "list" ]; then
+      echo "rustc-dev-x86_64-unknown-linux-gnu"
+      echo "llvm-tools-x86_64-unknown-linux-gnu"
+      echo "rust-src"
+      exit 0
+    fi
+    exit 0
+    ;;
+  run)
+    if [ "${3:-}" = "rustc" ] && [ "${4:-}" = "--version" ]; then
+      echo "rustc 1.95.0-nightly (fake 2026-09-17)"
+      exit 0
+    fi
+    exit 1
+    ;;
+  *) exit 0 ;;
+esac
+INNER
+chmod +x "$CARGO_HOME/bin/rustup"
+EOF
+chmod +x "$RUST_CURL_DIR/rustup-init"
+
+# elan installer: fake tarball whose elan-init materializes lake/lean.
+ELAN_SRC_DIR="$TMP/elan-src"
+mkdir -p "$ELAN_SRC_DIR"
+cat > "$ELAN_SRC_DIR/elan-init" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "$ELAN_HOME/bin"
+cat > "$ELAN_HOME/bin/lake" <<'INNER'
+#!/usr/bin/env bash
+echo "Lake version 4.33.0 (Lean version 4.33.0)"
+INNER
+cat > "$ELAN_HOME/bin/lean" <<'INNER'
+#!/usr/bin/env bash
+echo "Lean (version 4.33.0, x86_64-unknown-linux-gnu)"
+INNER
+chmod +x "$ELAN_HOME/bin/lake" "$ELAN_HOME/bin/lean"
+EOF
+chmod +x "$ELAN_SRC_DIR/elan-init"
+tar -czf "$RUST_CURL_DIR/elan-x86_64-unknown-linux-gnu.tar.gz" -C "$ELAN_SRC_DIR" elan-init
+
+cp "$Z3_SRC" "$RUST_CURL_DIR/z3-4.13.3-x64-glibc-2.35.zip"
+CHARON_SHA="$(sha256sum "$RUST_CURL_DIR/charon-0.1.281-79801650-linux-x86_64.tar.gz" | awk '{print $1}')"
+RUSTUP_SHA="$(sha256sum "$RUST_CURL_DIR/rustup-init" | awk '{print $1}')"
+ELAN_SHA="$(sha256sum "$RUST_CURL_DIR/elan-x86_64-unknown-linux-gnu.tar.gz" | awk '{print $1}')"
+jq --arg d "$Z3_SHA" --arg c "$CHARON_SHA" --arg r "$RUSTUP_SHA" --arg e "$ELAN_SHA" '
+  (.components[] | select(.name=="z3") | .sha256[0].digest) = $d |
+  (.components[] | select(.name=="charon") | .sha256[0].digest) = $c |
+  (.components[] | select(.name=="rustup") | .sha256[0].digest) = $r |
+  (.components[] | select(.name=="lean") | .sha256[0].digest) = $e
+' "$RUST_CONTRACT" > "$TMP/rust_contract_pinned.json"
+DIAG_RUST="$TMP/diag_rust"
+RUNTIME_RUST="$TMP/runtime_rust"
+mkdir -p "$DIAG_RUST" "$RUNTIME_RUST"
+RUST_LOG="$TMP/rust_curl.log"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$RUST_LOG" FAKE_CURL_DIR="$RUST_CURL_DIR" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_RUST" "$TMP/rust_contract_pinned.json" linux-x86_64 "$DIAG_RUST" rust-lane >/dev/null 2>&1; then
+  ok "rust-lane bootstrap provisions charon/rustup/lean with pinned digests"
+else
+  bad "rust-lane bootstrap provisions charon/rustup/lean with pinned digests"
+fi
+expect_eq "rust-lane bootstrap summary status ok" "$(jq -r '.status' "$DIAG_RUST/runtime-bootstrap.json")" "ok"
+expect_eq "rust-lane bootstrap lane recorded" "$(jq -r '.lane' "$DIAG_RUST/runtime-bootstrap.json")" "rust-lane"
+expect_eq "charon provisioned" "$(jq -r '.components[] | select(.name=="charon") | .action' "$DIAG_RUST/runtime-bootstrap.json")" "provisioned"
+expect_eq "rustup provisioned" "$(jq -r '.components[] | select(.name=="rustup") | .action' "$DIAG_RUST/runtime-bootstrap.json")" "provisioned"
+expect_eq "lean provisioned for rust-lane" "$(jq -r '.components[] | select(.name=="lean") | .action' "$DIAG_RUST/runtime-bootstrap.json")" "provisioned"
+expect_eq "nim still skipped for rust-lane" "$(jq -r '.components[] | select(.name=="nim") | .action' "$DIAG_RUST/runtime-bootstrap.json")" "skipped"
+expect_eq "charon download URL derived from manifest" \
+  "$(grep 'charon' "$RUST_LOG" | head -1)" \
+  "https://github.com/Archright/Axiom/releases/download/supply-pins-charon-0.1.281-79801650/charon-0.1.281-79801650-linux-x86_64.tar.gz"
+expect_eq "rustup download URL derived from manifest" \
+  "$(grep 'rustup-init' "$RUST_LOG" | head -1)" \
+  "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+expect_eq "elan installer URL derived from manifest annotation" \
+  "$(grep 'elan' "$RUST_LOG" | head -1)" \
+  "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz"
+expect_pass "AXIOM_CHARON_BIN exported" grep -q 'AXIOM_CHARON_BIN=' "$RUNTIME_RUST/runtime-env.sh"
+expect_pass "RUSTUP_HOME exported" grep -q 'RUSTUP_HOME=' "$RUNTIME_RUST/runtime-env.sh"
+expect_pass "CARGO_HOME exported" grep -q 'CARGO_HOME=' "$RUNTIME_RUST/runtime-env.sh"
+expect_pass "ELAN_HOME exported" grep -q 'ELAN_HOME=' "$RUNTIME_RUST/runtime-env.sh"
+if ( set -euo pipefail; . "$RUNTIME_RUST/runtime-env.sh"; [ -x "${AXIOM_CHARON_BIN:-}" ]; [ -x "${CARGO_HOME:-}/bin/rustup" ]; [ -x "${ELAN_HOME:-}/bin/lake" ] ); then
+  ok "runtime-env.sh is sourceable and exported paths exist"
+else
+  bad "runtime-env.sh is sourceable and exported paths exist"
+fi
+
+# No-lane invocation on the same contract keeps the historical REQUIRED-only shape.
+DIAG_NOLANE="$TMP/diag_nolane"
+RUNTIME_NOLANE="$TMP/runtime_nolane"
+mkdir -p "$DIAG_NOLANE" "$RUNTIME_NOLANE"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$TMP/nolane_curl.log" FAKE_CURL_SOURCE="$Z3_SRC" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_NOLANE" "$TMP/rust_contract_pinned.json" linux-x86_64 "$DIAG_NOLANE" >/dev/null 2>&1; then
+  ok "no-lane bootstrap on rust-lane contract still succeeds (REQUIRED only)"
+else
+  bad "no-lane bootstrap on rust-lane contract still succeeds (REQUIRED only)"
+fi
+expect_eq "no-lane charon skipped" "$(jq -r '.components[] | select(.name=="charon") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
+expect_eq "no-lane rustup skipped" "$(jq -r '.components[] | select(.name=="rustup") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
+expect_eq "no-lane lean skipped" "$(jq -r '.components[] | select(.name=="lean") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
+
+# charon identity mismatch fails closed even when the archive digest matches.
+BAD_CHARON_SRC_DIR="$TMP/charon-bad-src"
+mkdir -p "$BAD_CHARON_SRC_DIR"
+cat > "$BAD_CHARON_SRC_DIR/charon" <<'EOF'
+#!/usr/bin/env bash
+echo "0.1.281 (cde1085a00000000000000000000000000000000)"
+EOF
+printf '#!/usr/bin/env bash\nexit 0\n' > "$BAD_CHARON_SRC_DIR/charon-driver"
+chmod +x "$BAD_CHARON_SRC_DIR/charon" "$BAD_CHARON_SRC_DIR/charon-driver"
+BAD_CURL_DIR="$TMP/rustcurl-bad"
+mkdir -p "$BAD_CURL_DIR"
+cp "$RUST_CURL_DIR"/* "$BAD_CURL_DIR"/
+tar -czf "$BAD_CURL_DIR/charon-0.1.281-79801650-linux-x86_64.tar.gz" -C "$BAD_CHARON_SRC_DIR" charon charon-driver
+BAD_CHARON_SHA="$(sha256sum "$BAD_CURL_DIR/charon-0.1.281-79801650-linux-x86_64.tar.gz" | awk '{print $1}')"
+jq --arg d "$BAD_CHARON_SHA" '(.components[] | select(.name=="charon") | .sha256[0].digest) = $d' "$TMP/rust_contract_pinned.json" > "$TMP/rust_contract_badcharon.json"
+DIAG_BADCHARON="$TMP/diag_badcharon"
+RUNTIME_BADCHARON="$TMP/runtime_badcharon"
+mkdir -p "$DIAG_BADCHARON" "$RUNTIME_BADCHARON"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$TMP/badcharon_curl.log" FAKE_CURL_DIR="$BAD_CURL_DIR" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_BADCHARON" "$TMP/rust_contract_badcharon.json" linux-x86_64 "$DIAG_BADCHARON" rust-lane >/dev/null 2>&1; then
+  bad "charon identity mismatch fails closed"
+else
+  ok "charon identity mismatch fails closed"
+fi
+expect_eq "charon identity mismatch blocks charon" "$(jq -r '.components[] | select(.name=="charon") | .action' "$DIAG_BADCHARON/runtime-bootstrap.json")" "blocked"
+expect_fail "charon identity mismatch never exports AXIOM_CHARON_BIN" grep -q 'AXIOM_CHARON_BIN=' "$RUNTIME_BADCHARON/runtime-env.sh"
 
 if [ "$failures" -ne 0 ]; then
   echo "ci_runtime tests: $failures failure(s)" >&2

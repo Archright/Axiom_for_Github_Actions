@@ -35,6 +35,29 @@ inputs:
       and requires it to match the declared subject.repository.
     required: false
     default: ''
+  runtime-lane:
+    description: >-
+      Optional Core runtime lane passed to `ax version --preflight --lane
+      <lane>` and used to select the CONDITIONAL components the contract
+      declares for that lane. Allowed values: empty (default) or `rust-lane`.
+      When empty, a subject checkout containing Cargo.toml automatically
+      selects `rust-lane` (matching Core's own --project dispatch); non-Cargo
+      subjects keep the historical no-lane preflight. For `rust-lane` the
+      adapter provisions the contract-pinned charon (supply-pin tarball,
+      AXIOM_CHARON_BIN), rustup (isolated RUSTUP_HOME/CARGO_HOME, pinned
+      nightly toolchain + rustc-dev/llvm-tools/rust-src) and Lean (isolated
+      ELAN_HOME) components before Core preflight decides READY.
+    required: false
+    default: ''
+  scope-lock-path:
+    description: >-
+      Optional workspace-relative path to a customer verification scope lock
+      (data/verification_scope.lock format, schema v3). When set, the Action
+      seeds this file verbatim into the state root at
+      data/verification_scope.lock instead of the release bundle's
+      topic-neutral lock. Core remains the validator of the lock bytes.
+    required: false
+    default: ''
   artifact-name:
     description: Name of the uploaded Axiom CI Diagnostic Artifact.
     required: false
@@ -228,6 +251,8 @@ runs:
         INPUT_PROPOSALS_PATH: ${{ inputs.proposals-path }}
         INPUT_SUBJECT_PATH: ${{ inputs.subject-path }}
         INPUT_SUBJECT_REPOSITORY: ${{ inputs.subject-repository }}
+        INPUT_RUNTIME_LANE: ${{ inputs.runtime-lane }}
+        INPUT_SCOPE_LOCK_PATH: ${{ inputs.scope-lock-path }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
         INPUT_CAPSULE_FOLLOWUP: ${{ inputs.capsule-followup }}
         INPUT_BUNDLE_FOLLOWUP: ${{ inputs.bundle-followup }}

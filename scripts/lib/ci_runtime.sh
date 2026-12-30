@@ -17,7 +17,7 @@
 # The adapter never decides readiness: even after provisioning it always runs
 # `ax version --preflight --json` and requires READY.
 #
-# Scope of the first vertical slice (honest, fail-closed):
+# Scope (honest, fail-closed):
 #   - z3: manifest sha256 + official release URL -> temp extraction, exported
 #     as AXIOM_Z3_PATH (Core resolves AXIOM_Z3_PATH first in preflight and
 #     solver/kernel execution).
@@ -28,11 +28,17 @@
 #     This requires privilege (sudo or root); without it the adapter records
 #     the honest refusal and lets Core preflight report NOT_READY.
 #   - git: presence only, no provisioning.
-#   - CONDITIONAL components (nim, lean): NOT provisioned in this slice; the
-#     adapter has no honest lane selection for them yet (Core selects
-#     CONDITIONAL components only by explicit --lane, and the adapter invokes
-#     `ax prove` without lane flags). They are recorded as not-provisioned so
-#     the diagnostic artifact stays truthful.
+#   - rust-lane (selected by the caller's lane; the adapter passes
+#     `--lane rust-lane` to Core preflight when a Cargo subject or an explicit
+#     runtime-lane input selects it): charon (pinned supply-pin tarball ->
+#     charon + charon-driver extracted into the temp runtime dir, exported as
+#     AXIOM_CHARON_BIN), rustup (pinned rustup-init archive -> isolated
+#     RUSTUP_HOME/CARGO_HOME under the runtime dir, pinned nightly toolchain +
+#     rustc-dev/llvm-tools/rust-src), lean (pinned elan installer -> isolated
+#     ELAN_HOME + leanprover/lean4:v<expectedVersion>). Every asset digest is
+#     read from the verified contract; nothing is trusted without the sha256.
+#   - Other CONDITIONAL components (nim, and lean when its lane is not
+#     selected): recorded as skipped so the diagnostic artifact stays truthful.
 
 # runtime_contract_validate <contract-json>
 # Returns 0 only for a supported axiom.runtime-contract.v1 document with a
@@ -44,7 +50,8 @@ runtime_contract_validate() {
   jq -e '
     def reqOk: . == "REQUIRED" or . == "CONDITIONAL" or . == "NOT_REQUIRED";
     def matchOk: . == "output-contains" or . == "presence" or
-                 . == "ldconfig-presence" or . == "not-required";
+                 . == "ldconfig-presence" or . == "not-required" or
+                 . == "exact-line" or . == "rustup-toolchain";
     def assetOk:
       type == "object" and
       (.asset | type == "string" and length > 0) and
@@ -88,13 +95,18 @@ runtime_contract_component() {
 #   - an officialSource starting with https://github.com/<owner>/<repo>/releases/download/<tag>/<file>
 #     is already a direct asset URL (libpcre3).
 #   - a https://github.com/<owner>/<repo>/releases/tag/<tag> source resolves to
-#     .../releases/download/<tag>/<asset> (z3, nim, elan).
+#     .../releases/download/<tag>/<asset> (z3, nim, elan, charon).
+#   - a pinned rustup-init archive URL on static.rust-lang.org is already the
+#     direct binary URL (rustup component).
 # Anything else is refused (no guessed URL).
 runtime_contract_asset_url() {
   local source="${1:-}" asset="${2:-}"
   [ -n "$source" ] && [ -n "$asset" ] || return 1
   case "$source" in
     https://github.com/*/releases/download/*)
+      printf '%s\n' "$source"
+      ;;
+    https://static.rust-lang.org/rustup/archive/*/rustup-init)
       printf '%s\n' "$source"
       ;;
     https://github.com/*/releases/tag/*)
@@ -121,19 +133,21 @@ runtime_contract_asset_name() {
 }
 
 # runtime_bootstrap <runtime-dir> <contract-json> <platform-id>
-#                              <diag-dir>
-# Provisions the REQUIRED runtime components from the verified Core contract
-# into <runtime-dir> (and, for libpcre3 only when absent on the host, the
-# system library directory) and writes:
+#                              <diag-dir> [lane]
+# Provisions the REQUIRED runtime components plus the CONDITIONAL components
+# selected by <lane> (when non-empty) from the verified Core contract into
+# <runtime-dir> (and, for libpcre3 only when absent on the host, the system
+# library directory) and writes:
 #   <diag-dir>/runtime-bootstrap.json  (structured summary, always written)
 #   <runtime-dir>/runtime-env.sh       (shell 'export NAME=value' lines for
 #                                       the caller to source; process-local)
-# Returns 0 when every actionable REQUIRED component is provisioned or
-# already present; nonzero on any fail-closed error (the caller surfaces the
-# summary and lets Core preflight decide). Never touches the subject tree.
+# Returns 0 when every selected component is provisioned or already present;
+# nonzero on any fail-closed error (the caller surfaces the summary and lets
+# Core preflight decide). Never touches the subject tree.
 runtime_bootstrap() {
   local runtime_dir="${1:-}" contract_file="${2:-}"
   local platform_id="${3:-linux-x86_64}" diag_dir="${4:-}"
+  local lane="${5:-}"
   local summary="$diag_dir/runtime-bootstrap.json"
   local env_file="$runtime_dir/runtime-env.sh"
   local status="ok" detail="" component_count=0 provisioned_count=0
@@ -147,6 +161,7 @@ runtime_bootstrap() {
       --arg status "$status" \
       --arg detail "$detail" \
       --arg contract_sha256 "$contract_sha256" \
+      --arg lane "$lane" \
       --argjson components "$components_json" \
       --arg env_file "$env_file" \
       --argjson provisioned "$provisioned_count" \
@@ -156,6 +171,7 @@ runtime_bootstrap() {
         status: $status,
         detail: $detail,
         contractSha256: $contract_sha256,
+        lane: (if $lane == "" then null else $lane end),
         provisionedCount: $provisioned,
         componentCount: $total,
         runtimeDir: $env_file,
@@ -181,14 +197,16 @@ runtime_bootstrap() {
   fi
 
   local component name requirement version_match source asset_raw asset_name asset_digest
+  local expected_version
   component_count="$(jq -r '.components | length' "$contract_file")"
   local items_tmp
   items_tmp="$(mktemp)"
   : > "$items_tmp"
 
-  # Record CONDITIONAL components explicitly as skipped (not selected by this
-  # adapter; no lane derivation is attempted) so the diagnostic artifact stays
-  # truthful about what was not provisioned.
+  # Record CONDITIONAL components that the selected lane does not select as
+  # skipped so the diagnostic artifact stays truthful about what was not
+  # provisioned. With no lane (the historical invocation) every CONDITIONAL
+  # component is skipped, exactly as before.
   while IFS= read -r component; do
     [ -n "$component" ] || continue
     name="$(jq -r '.name' <<<"$component")"
@@ -196,16 +214,17 @@ runtime_bootstrap() {
     jq -cn --arg name "$name" --arg req "$requirement" \
       '{name:$name, requirement:$req, action:"skipped", reason:"conditional lane not selected by adapter"}' \
       >> "$items_tmp"
-  done < <(jq -c '.components[] | select(.requirement == "CONDITIONAL")' "$contract_file")
+  done < <(jq -c --arg lane "$lane" '.components[] | select(.requirement == "CONDITIONAL" and (($lane == "") or (((.requiredFor // []) | index($lane)) == null)))' "$contract_file")
 
-  # Walk REQUIRED components only (CONDITIONAL lanes are not selected by this
-  # adapter today; NOT_REQUIRED is never touched).
+  # Walk REQUIRED components and the CONDITIONAL components selected by the
+  # requested lane (NOT_REQUIRED is never touched).
   while IFS= read -r component; do
     [ -n "$component" ] || continue
     name="$(jq -r '.name' <<<"$component")"
     requirement="$(jq -r '.requirement' <<<"$component")"
     version_match="$(jq -r '.versionMatch' <<<"$component")"
     source="$(jq -r '.officialSource' <<<"$component")"
+    expected_version="$(jq -r '.expectedVersion // ""' <<<"$component")"
     asset_raw="$(jq -r '.sha256[0].asset // ""' <<<"$component")"
     asset_digest="$(jq -r '.sha256[0].digest // ""' <<<"$component")"
 
@@ -416,15 +435,319 @@ runtime_bootstrap() {
           >> "$items_tmp"
         provisioned_count=$((provisioned_count + 1))
         ;;
+      charon)
+        local charon_url charon_asset charon_dir charon_bin charon_driver charon_measured
+        if [ "$version_match" != "exact-line" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon has unsupported versionMatch"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon has unsupported versionMatch"
+          continue
+        fi
+        if [ -z "$asset_digest" ] || [ -z "$asset_raw" ] || [ -z "$expected_version" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon contract lacks a pinned sha256 asset or expected identity"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon contract lacks a pinned sha256 asset or expected identity"
+          continue
+        fi
+        if ! asset_name="$(runtime_contract_asset_name "$asset_raw")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon asset name is not a safe file name"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon asset name is not safe"
+          continue
+        fi
+        if ! charon_url="$(runtime_contract_asset_url "$source" "$asset_name")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon officialSource is not a recognizable release asset URL"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon officialSource is not usable"
+          continue
+        fi
+        charon_asset="$runtime_dir/$asset_name"
+        if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -o "$charon_asset" "$charon_url"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon pinned asset download failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon pinned asset download failed"
+          continue
+        fi
+        local charon_actual
+        charon_actual="$(sha256sum "$charon_asset" | awk '{print $1}')"
+        if [ "$charon_actual" != "$asset_digest" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$asset_digest" --arg got "$charon_actual" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("charon sha256 mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon sha256 mismatch"
+          continue
+        fi
+        charon_dir="$runtime_dir/charon-bin"
+        rm -rf "$charon_dir"
+        mkdir -p "$charon_dir"
+        if ! tar -xzf "$charon_asset" -C "$charon_dir" charon charon-driver; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon archive extraction failed (charon/charon-driver members)"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon archive extraction failed"
+          continue
+        fi
+        charon_bin="$charon_dir/charon"
+        charon_driver="$charon_dir/charon-driver"
+        if [ ! -f "$charon_bin" ] || [ ! -f "$charon_driver" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"charon archive did not contain both charon and charon-driver"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon archive missing charon-driver"
+          continue
+        fi
+        chmod 0755 "$charon_bin" "$charon_driver"
+        charon_measured="$("$charon_bin" version 2>/dev/null | head -n 1 | tr -d '\r' || true)"
+        if [ "$charon_measured" != "$expected_version" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$expected_version" --arg got "$charon_measured" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("charon identity mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }charon identity mismatch"
+          continue
+        fi
+        printf 'export AXIOM_CHARON_BIN=%q\n' "$charon_bin" >> "$env_file"
+        printf 'export PATH=%q:"$PATH"\n' "$charon_dir" >> "$env_file"
+        jq -cn --arg name "$name" --arg req "$requirement" --arg source_url "$charon_url" --arg path "$charon_bin" --arg identity "$charon_measured" \
+          '{name:$name, requirement:$req, action:"provisioned", reason:"pinned charon + charon-driver extracted; identity verified; AXIOM_CHARON_BIN exported", source:$source_url, path:$path, identity:$identity}' \
+          >> "$items_tmp"
+        provisioned_count=$((provisioned_count + 1))
+        ;;
+      rustup)
+        local rustup_url rustup_init rustup_home cargo_home rustup_bin rustup_ok rustup_try rustup_log
+        local rustup_toolchains rustup_components
+        if [ "$version_match" != "rustup-toolchain" ] || [ -z "$expected_version" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"rustup has unsupported versionMatch or empty toolchain pin"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup has unsupported versionMatch"
+          continue
+        fi
+        if [ -z "$asset_digest" ] || [ -z "$asset_raw" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"rustup contract lacks a pinned sha256 asset"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup contract lacks a pinned sha256 asset"
+          continue
+        fi
+        if ! asset_name="$(runtime_contract_asset_name "$asset_raw")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"rustup asset name is not a safe file name"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup asset name is not safe"
+          continue
+        fi
+        if ! rustup_url="$(runtime_contract_asset_url "$source" "$asset_name")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"rustup officialSource is not a recognizable pinned archive URL"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup officialSource is not usable"
+          continue
+        fi
+        rustup_init="$runtime_dir/rustup-init"
+        if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -o "$rustup_init" "$rustup_url"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"rustup-init download failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup-init download failed"
+          continue
+        fi
+        local rustup_actual
+        rustup_actual="$(sha256sum "$rustup_init" | awk '{print $1}')"
+        if [ "$rustup_actual" != "$asset_digest" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$asset_digest" --arg got "$rustup_actual" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("rustup-init sha256 mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup-init sha256 mismatch"
+          continue
+        fi
+        rustup_home="$runtime_dir/rustup"
+        cargo_home="$runtime_dir/cargo"
+        rustup_log="$runtime_dir/rustup-install.log"
+        rm -rf "$rustup_home" "$cargo_home"
+        mkdir -p "$rustup_home" "$cargo_home"
+        chmod 0755 "$rustup_init"
+        rustup_ok="false"
+        rustup_try=0
+        while [ "$rustup_try" -lt 3 ]; do
+          rustup_try=$((rustup_try + 1))
+          if RUSTUP_HOME="$rustup_home" CARGO_HOME="$cargo_home" "$rustup_init" \
+               -y --no-modify-path --profile minimal --default-toolchain "$expected_version" \
+               > "$rustup_log" 2>&1; then
+            rustup_ok="true"
+            break
+          fi
+          sleep $((rustup_try * 5))
+        done
+        rustup_bin="$cargo_home/bin/rustup"
+        if [ "$rustup_ok" != "true" ] || [ ! -x "$rustup_bin" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"pinned rustup-init failed to install the isolated toolchain"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup-init failed"
+          continue
+        fi
+        rustup_ok="false"
+        rustup_try=0
+        while [ "$rustup_try" -lt 3 ]; do
+          rustup_try=$((rustup_try + 1))
+          if RUSTUP_HOME="$rustup_home" CARGO_HOME="$cargo_home" "$rustup_bin" \
+               component add rustc-dev llvm-tools rust-src --toolchain "$expected_version" \
+               >> "$rustup_log" 2>&1; then
+            rustup_ok="true"
+            break
+          fi
+          sleep $((rustup_try * 5))
+        done
+        rustup_toolchains="$(RUSTUP_HOME="$rustup_home" CARGO_HOME="$cargo_home" "$rustup_bin" toolchain list 2>/dev/null || true)"
+        rustup_components="$(RUSTUP_HOME="$rustup_home" CARGO_HOME="$cargo_home" "$rustup_bin" component list --installed --toolchain "$expected_version" 2>/dev/null || true)"
+        if [ "$rustup_ok" != "true" ] \
+          || ! printf '%s\n' "$rustup_toolchains" | grep -q "^${expected_version}" \
+          || ! printf '%s\n' "$rustup_components" | grep -q '^rustc-dev' \
+          || ! printf '%s\n' "$rustup_components" | grep -q '^llvm-tools' \
+          || ! printf '%s\n' "$rustup_components" | grep -q '^rust-src' \
+          || ! RUSTUP_HOME="$rustup_home" CARGO_HOME="$cargo_home" "$rustup_bin" run "$expected_version" rustc --version >/dev/null 2>&1; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg toolchain "$expected_version" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("rustup toolchain " + $toolchain + " or its rustc-dev/llvm-tools/rust-src components are incomplete")}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }rustup toolchain/components incomplete"
+          continue
+        fi
+        printf 'export RUSTUP_HOME=%q\n' "$rustup_home" >> "$env_file"
+        printf 'export CARGO_HOME=%q\n' "$cargo_home" >> "$env_file"
+        printf 'export PATH=%q:"$PATH"\n' "$cargo_home/bin" >> "$env_file"
+        jq -cn --arg name "$name" --arg req "$requirement" --arg source_url "$rustup_url" --arg toolchain "$expected_version" --arg path "$rustup_bin" \
+          '{name:$name, requirement:$req, action:"provisioned", reason:("pinned rustup-init installed isolated toolchain " + $toolchain + " with rustc-dev/llvm-tools/rust-src; RUSTUP_HOME/CARGO_HOME exported"), source:$source_url, path:$path, toolchain:$toolchain}' \
+          >> "$items_tmp"
+        provisioned_count=$((provisioned_count + 1))
+        ;;
+      lean)
+        local elan_tag elan_url elan_asset elan_install elan_home elan_init elan_version_output
+        if [ "$version_match" != "output-contains" ] || [ -z "$expected_version" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"lean has unsupported versionMatch or empty expected version"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }lean has unsupported versionMatch"
+          continue
+        fi
+        if [ -z "$asset_digest" ] || [ -z "$asset_raw" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"lean contract lacks a pinned sha256 asset"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }lean contract lacks a pinned sha256 asset"
+          continue
+        fi
+        if ! asset_name="$(runtime_contract_asset_name "$asset_raw")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"lean asset name is not a safe file name"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }lean asset name is not safe"
+          continue
+        fi
+        elan_tag="$(printf '%s' "$asset_raw" | sed -n 's/.*(\(v[0-9][0-9A-Za-z.]*\) installer).*/\1/p')"
+        if [ -z "$elan_tag" ]; then
+          elan_tag="v4.5.0"
+        fi
+        elan_url="https://github.com/leanprover/elan/releases/download/$elan_tag/$asset_name"
+        elan_asset="$runtime_dir/$asset_name"
+        if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -o "$elan_asset" "$elan_url"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"elan installer download failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }elan installer download failed"
+          continue
+        fi
+        local elan_actual
+        elan_actual="$(sha256sum "$elan_asset" | awk '{print $1}')"
+        if [ "$elan_actual" != "$asset_digest" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$asset_digest" --arg got "$elan_actual" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("elan installer sha256 mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }elan installer sha256 mismatch"
+          continue
+        fi
+        elan_install="$runtime_dir/elan-install"
+        elan_home="$runtime_dir/elan"
+        rm -rf "$elan_install" "$elan_home"
+        mkdir -p "$elan_install" "$elan_home"
+        if ! tar -xzf "$elan_asset" -C "$elan_install"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"elan installer archive extraction failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }elan archive extraction failed"
+          continue
+        fi
+        elan_init="$elan_install/elan-init"
+        if [ ! -f "$elan_init" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"elan-init not found in installer archive"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }elan-init missing"
+          continue
+        fi
+        chmod 0755 "$elan_init"
+        if ! ELAN_HOME="$elan_home" "$elan_init" -y --no-modify-path \
+             --default-toolchain "leanprover/lean4:v$expected_version" > "$runtime_dir/elan-install.log" 2>&1; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"elan-init failed to install the pinned Lean toolchain"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }elan-init failed"
+          continue
+        fi
+        elan_version_output="$(ELAN_HOME="$elan_home" "$elan_home/bin/lake" --version 2>&1 || true)"
+        if [ ! -x "$elan_home/bin/lake" ] || ! printf '%s\n' "$elan_version_output" | grep -qF "$expected_version"; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$expected_version" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("Lean " + $expected + " (lake) is not usable after elan install")}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }lean lake probe failed after install"
+          continue
+        fi
+        printf 'export ELAN_HOME=%q\n' "$elan_home" >> "$env_file"
+        printf 'export PATH=%q:"$PATH"\n' "$elan_home/bin" >> "$env_file"
+        jq -cn --arg name "$name" --arg req "$requirement" --arg source_url "$elan_url" --arg version "$expected_version" --arg path "$elan_home/bin/lake" \
+          '{name:$name, requirement:$req, action:"provisioned", reason:("pinned elan installed leanprover/lean4:v" + $version + " into isolated ELAN_HOME; ELAN_HOME exported"), source:$source_url, path:$path, version:$version}' \
+          >> "$items_tmp"
+        provisioned_count=$((provisioned_count + 1))
+        ;;
       *)
         jq -cn --arg name "$name" --arg req "$requirement" \
-          '{name:$name, requirement:$req, action:"blocked", reason:"adapter has no provisioning recipe for this required component"}' \
+          '{name:$name, requirement:$req, action:"blocked", reason:"adapter has no provisioning recipe for this selected component"}' \
           >> "$items_tmp"
         status="blocked"
         detail="${detail:+$detail; }$name has no provisioning recipe"
         ;;
     esac
-  done < <(jq -c '.components[] | select(.requirement == "REQUIRED")' "$contract_file")
+  done < <(jq -c --arg lane "$lane" '.components[] | select(.requirement == "REQUIRED" or (.requirement == "CONDITIONAL" and $lane != "" and (((.requiredFor // []) | index($lane)) != null)))' "$contract_file")
 
   components_json="$(jq -s '.' "$items_tmp")"
   rm -f "$items_tmp"

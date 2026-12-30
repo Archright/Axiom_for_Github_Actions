@@ -183,6 +183,38 @@ case "$SUBJECT_DIR/" in
   *) fail "subject-path resolves outside the workspace: $SUBJECT_INPUT" ;;
 esac
 
+# Runtime lane selection (Core owns lane semantics; the adapter only passes
+# `--lane <lane>` to Core preflight and provisions the CONDITIONAL components
+# the contract declares for that lane). Explicit input wins; otherwise a Cargo
+# subject (Cargo.toml at the subject root) selects Core's rust-lane, matching
+# Core's own --project dispatch.
+RUNTIME_LANE="${INPUT_RUNTIME_LANE:-}"
+case "$RUNTIME_LANE" in
+  ''|rust-lane) ;;
+  *) fail "input runtime-lane '$RUNTIME_LANE' is not supported (allowed: empty or rust-lane)" ;;
+esac
+if [ -z "$RUNTIME_LANE" ] && [ -f "$SUBJECT_DIR/Cargo.toml" ]; then
+  RUNTIME_LANE="rust-lane"
+fi
+
+# Optional customer scope lock (workspace-relative). When set, it is seeded
+# into the state root at data/verification_scope.lock instead of the bundle's
+# topic-neutral lock. The file is copied verbatim; Core remains the validator.
+SCOPE_LOCK_INPUT="${INPUT_SCOPE_LOCK_PATH:-}"
+SCOPE_LOCK_SOURCE="bundle"
+SCOPE_LOCK_SRC=""
+if [ -n "$SCOPE_LOCK_INPUT" ]; then
+  case "$SCOPE_LOCK_INPUT" in
+    /*|..|../*|*/..|*/../*) fail "scope-lock-path must be a workspace-relative path without '..'" ;;
+  esac
+  case "$SCOPE_LOCK_INPUT" in
+    *$'\n'*|*$'\r'*) fail "scope-lock-path must not contain newlines" ;;
+  esac
+  SCOPE_LOCK_SRC="$WORKSPACE/$SCOPE_LOCK_INPUT"
+  [ -f "$SCOPE_LOCK_SRC" ] || fail "scope lock file not found in workspace: $SCOPE_LOCK_INPUT"
+  SCOPE_LOCK_SOURCE="workspace"
+fi
+
 # Subject identity is the checked-out commit. For pull_request events the default
 # checkout is the PR merge commit, not the PR head SHA (github.event.pull_request.head.sha).
 SUBJECT_REPOSITORY="${INPUT_SUBJECT_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
@@ -340,12 +372,12 @@ if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
   # provisioning is fail-closed; Core's own `ax version --preflight --json`
   # remains the final READY authority below.
   if ! runtime_bootstrap "$WORK_ROOT/runtime" "$CONTRACT_PATH" \
-       "linux-x86_64" "$DIAG_DIR"; then
+       "linux-x86_64" "$DIAG_DIR" "$RUNTIME_LANE"; then
     # Do not fail the adapter here: the contract is a capability declaration,
     # Core preflight is the authority that decides READY/NOT_READY. Record
     # the bootstrap summary and let preflight run so its JSON carries the
     # exact blockers (verdict=UNKNOWN on fail, never a fabricated verdict).
-    echo "::warning::Core runtime bootstrap could not provision every required component (see runtime-bootstrap.json)" >&2
+    echo "::warning::Core runtime bootstrap could not provision every selected component (see runtime-bootstrap.json)" >&2
   fi
   if [ -f "$WORK_ROOT/runtime/runtime-env.sh" ]; then
     # shellcheck disable=SC1091
@@ -359,6 +391,7 @@ else
     status: "not-applicable",
     detail: "release manifest carries no runtimeContractSha256 (legacy mode)",
     contractSha256: "",
+    lane: null,
     provisionedCount: 0,
     componentCount: 0,
     runtimeDir: "",
@@ -373,23 +406,32 @@ fi
 
 # --- 2b. Verify Core's runtime contract preflight (P3) ------------------------
 if [ "$CONTRACT_MODE" = "ci-result" ]; then
+  PREFLIGHT_ARGS=(version --preflight --json)
+  if [ -n "$RUNTIME_LANE" ]; then
+    PREFLIGHT_ARGS+=(--lane "$RUNTIME_LANE")
+  fi
   set +e
   (
     cd "$BUNDLE_ROOT"
-    AXIOM_ROOT="$BUNDLE_ROOT" "$AX_BIN" version --preflight --json
+    AXIOM_ROOT="$BUNDLE_ROOT" "$AX_BIN" "${PREFLIGHT_ARGS[@]}"
   ) > "$DIAG_DIR/runtime-preflight.json" 2> "$DIAG_DIR/runtime-preflight.err"
   PREFLIGHT_EXIT=$?
   set -e
-  if [ "$PREFLIGHT_EXIT" -ne 0 ] || ! runtime_preflight_validate "$DIAG_DIR/runtime-preflight.json" "$AXIOM_VERSION" "linux-x86_64"; then
+  if [ "$PREFLIGHT_EXIT" -ne 0 ] || ! runtime_preflight_validate "$DIAG_DIR/runtime-preflight.json" "$AXIOM_VERSION" "linux-x86_64" "$RUNTIME_LANE"; then
     if [ -s "$DIAG_DIR/runtime-preflight.err" ]; then
       sed -n '1,20p' "$DIAG_DIR/runtime-preflight.err" >&2
     fi
-    fail "ax version --preflight did not report READY for linux-x86_64 on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json)"
+    fail "ax version --preflight did not report READY for linux-x86_64${RUNTIME_LANE:+ lane $RUNTIME_LANE} on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json)"
   fi
 fi
 
 # --- 3. Run ax against the workspace as an external subject ------------------
-cp "$BUNDLE_ROOT/data/verification_scope.lock" "$STATE_DIR/data/"
+if [ "$SCOPE_LOCK_SOURCE" = "workspace" ]; then
+  cp "$SCOPE_LOCK_SRC" "$STATE_DIR/data/verification_scope.lock"
+else
+  cp "$BUNDLE_ROOT/data/verification_scope.lock" "$STATE_DIR/data/"
+fi
+SCOPE_LOCK_SHA="$(sha256sum "$STATE_DIR/data/verification_scope.lock" | awk '{print $1}')"
 cp "$BUNDLE_ROOT/data/baseline.json" "$STATE_DIR/data/"
 
 # Proposals and state live outside the subject tree (zero-footprint contract).
@@ -635,6 +677,9 @@ jq -n \
   --arg verdict "$VERDICT" \
   --arg contract_mode "$CONTRACT_MODE" \
   --arg subject_binding "$SUBJECT_BINDING" \
+  --arg runtime_lane "$RUNTIME_LANE" \
+  --arg scope_lock_source "$SCOPE_LOCK_SOURCE" \
+  --arg scope_lock_sha256 "$SCOPE_LOCK_SHA" \
   --arg runtime_contract_sha256 "$MANIFEST_RUNTIME_CONTRACT_SHA" \
   --argjson ci_result_valid "$CI_RESULT_VALID" \
   --argjson state_persisted "$STATE_PRESENT" \
@@ -666,6 +711,11 @@ jq -n \
       path: $proposals_path,
       sha256: $proposals_sha256
     },
+    runtimeLane: (if $runtime_lane == "" then null else $runtime_lane end),
+    scopeLock: {
+      source: $scope_lock_source,
+      sha256: $scope_lock_sha256
+    },
     result: {
       exitCode: ($exit_code | tonumber),
       verdict: $verdict,
@@ -689,6 +739,10 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| axiom release | \`$TAG\` |"
     echo "| subject | \`$SUBJECT_REPOSITORY@$SUBJECT_COMMIT\` |"
     echo "| subject binding | \`$SUBJECT_BINDING\` |"
+    if [ -n "$RUNTIME_LANE" ]; then
+      echo "| runtime lane | \`$RUNTIME_LANE\` |"
+    fi
+    echo "| scope lock | \`$SCOPE_LOCK_SOURCE\` (\`$SCOPE_LOCK_SHA\`) |"
     echo "| proposals sha256 | \`$PROPOSALS_SHA\` |"
     echo "| ax prove exit code | \`$AX_EXIT\` |"
     if [ "$CI_RESULT_VALID" = "true" ]; then
