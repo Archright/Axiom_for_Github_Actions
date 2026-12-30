@@ -124,8 +124,12 @@ Axiom Core's exit mapping (`src/cli/cli_outcome.nim`):
 ### 1.4 Action interface
 
 Inputs: `axiom-release-tag`, `proposals-path`, `subject-path`,
-`subject-repository`, `artifact-name`, `capsule-followup` (opt-in, default
-`false`), `bundle-followup` (opt-in, default `false`).
+`subject-repository`, `runtime-lane` (empty or `rust-lane`; empty auto-selects
+`rust-lane` for a subject checkout containing `Cargo.toml`),
+`scope-lock-path` (optional workspace-relative customer scope lock seeded at
+`$AXIOM_STATE_DIR/data/verification_scope.lock` instead of the bundle lock),
+`artifact-name`, `capsule-followup` (opt-in, default `false`),
+`bundle-followup` (opt-in, default `false`).
 Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
 `diagnostics-annotation-count`, `diagnostics-omitted-count`, `capsule-status`,
 `capsule-path`, `capsule-verdict`, `capsule-integrity`, `capsule-claim-status`,
@@ -174,12 +178,13 @@ Outputs: `exit-code`, `verdict`, `report-path`, `ci-result-path`,
   only when `bundle-status` is `produced`, and are empty otherwise. Bundle
   results never change `verdict` or `exit-code`.
 
-`proposals-path` and `subject-path` are workspace-relative and must not escape
-the workspace. Subject identity is the 40-hex SHA-1 HEAD of `subject-path`
-(default: workspace root) and `subject-repository` (default:
+`proposals-path`, `subject-path`, and `scope-lock-path` are workspace-relative
+and must not escape the workspace. Subject identity is the 40-hex SHA-1 HEAD of
+`subject-path` (default: workspace root) and `subject-repository` (default:
 `github.repository`). A SHA-256 checkout is rejected fail-closed. State and
 proposals copies live outside the subject tree; the subject checkout is not
-modified by the Action.
+modified by the Action. The `scope-lock-path` file is copied verbatim into the
+state root; Core remains the validator of the lock bytes.
 
 ### 1.5 Diagnostic artifact
 
@@ -187,8 +192,9 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
 
 - `diagnostic.json` (`schemaVersion: axiom.github.diagnostic.v1`), including
   `axiomRelease.runtimeContractSha256`, `subject.bindingMode`,
-  `result.contractMode` (`legacy` or `ci-result`),
-  `result.canonicalCiResultValid`, `diagnostics` (the adapter's own emission
+  `runtimeLane` (`rust-lane` or `null`), `scopeLock` (`source`:
+  `bundle`/`workspace`, `sha256`), `result.contractMode` (`legacy` or
+  `ci-result`), `result.canonicalCiResultValid`, `diagnostics` (the adapter's own emission
   summary: `present`, `valid`, `totalCount`, `itemsCount`, `annotationCount`,
   `omittedCount`, `emittedBySeverity`, `omittedBySeverity`), and `capsule` (the
   adapter's own summary of the optional capsule follow-up: `optIn`,
@@ -238,26 +244,39 @@ Activated only when the verified release manifest carries a 64-hex
 
 1. Requires `config/runtime/axiom.runtime-contract.json` in the bundle and
    verifies its SHA-256 equals `manifest.runtimeContractSha256`.
-2. Runs manifest-driven runtime bootstrap (`scripts/lib/ci_runtime.sh`,
-   `runtime_bootstrap`) after the contract digest is bound: reads only
-   `REQUIRED` components, derives download URLs from `officialSource` and
-   pinned `sha256` assets (no adapter-side version table), provisions `z3`
-   (temp extraction + `AXIOM_Z3_PATH`) and `libpcre3` (only when absent; the
-   pinned `.deb` is staged and copied into `/usr/lib/x86_64-linux-gnu` +
-   `ldconfig`, which changes the host library directory and needs root or
-   passwordless `sudo`), checks `git` presence, and records `CONDITIONAL`
-   components as `skipped`. Fail-closed on unknown schema, unsupported
-   platform, missing digest, download failure, or digest mismatch; writes
-   `runtime-bootstrap.json` (`diagnostic.json.runtimeBootstrap`). The subject
-   tree is never touched. It does not decide readiness.
-3. Runs `AXIOM_ROOT=<bundle> ax version --preflight --json` (no lanes) and
+2. Selects the runtime lane: `runtime-lane` input when set (`rust-lane`), else
+   `rust-lane` when `subject-path` contains `Cargo.toml` (matching Core's
+   `--project` dispatch), else no lane. Runs manifest-driven runtime bootstrap
+   (`scripts/lib/ci_runtime.sh`, `runtime_bootstrap`) after the contract digest
+   is bound: reads `REQUIRED` components plus the `CONDITIONAL` components whose
+   `requiredFor` includes the selected lane, derives download URLs from
+   `officialSource` and pinned `sha256` assets (no adapter-side version table),
+   provisions `z3` (temp extraction + `AXIOM_Z3_PATH`) and `libpcre3` (only
+   when absent; the pinned `.deb` is staged and copied into
+   `/usr/lib/x86_64-linux-gnu` + `ldconfig`, which changes the host library
+   directory and needs root or passwordless `sudo`), checks `git` presence, and
+   records unselected `CONDITIONAL` components as `skipped`. For `rust-lane` it
+   also provisions `charon` (supply-pin tarball, `charon` + `charon-driver`,
+   identity check, `AXIOM_CHARON_BIN`), `rustup` (pinned `rustup-init`, isolated
+   `RUSTUP_HOME`/`CARGO_HOME`, pinned nightly toolchain +
+   `rustc-dev`/`llvm-tools`/`rust-src`), and `lean` (pinned elan installer,
+   isolated `ELAN_HOME`, `leanprover/lean4:v<expectedVersion>`). Fail-closed on
+   unknown schema, unsupported platform, missing digest, download failure,
+   digest mismatch, identity mismatch, or incomplete toolchain; writes
+   `runtime-bootstrap.json` (`diagnostic.json.runtimeBootstrap`, including the
+   selected `lane`). The subject tree is never touched. It does not decide
+   readiness.
+3. Runs `AXIOM_ROOT=<bundle> ax version --preflight --json [--lane <lane>]` and
    validates `axiom.runtime-preflight.v1`: schema id, `producer.name == "ax"`,
    `producer.axiomVersion == <tag version>`, `contract.schemaVersion ==
    "axiom.runtime-contract.v1"`, `contract.axiomVersion`, `platform.id ==
    "linux-x86_64"`, `supportedPlatform == true`, `status == "READY"`,
-   `ok == true`, empty `lanes`/`blockers`, and array `components`. A non-zero
-   preflight exit or any validation failure fails closed before `ax prove`
-   (`exit-code` empty, `verdict=UNKNOWN`).
+   `ok == true`, empty `blockers`, and array `components`. With no lane the
+   document must echo an empty `lanes` array; with `rust-lane` it must echo
+   exactly `["rust-lane"]`, every selected component must be `checked` and
+   `OK`, and the `charon`/`rustup`/`lean` records must be present and OK. A
+   non-zero preflight exit or any validation failure fails closed before
+   `ax prove` (`exit-code` empty, `verdict=UNKNOWN`).
 4. Runs
    `AXIOM_STATE_DIR=<state> AXIOM_SUBJECT_REPOSITORY=<slug> ax prove --proposals <copy> --project <subject> --subject-binding execution-bound --fresh`.
    Core measures the checkout identity (worktree root, clean tracked tree,
@@ -545,9 +564,11 @@ stays inert for ticket-wait and passes.
   for capsule/kernel lanes, or replay dependency roots; `capsule-export`
   re-executes the recorded replay harness and fails closed when the caller
   environment lacks them (§1.6.2). The manifest-driven runtime bootstrap
-  provisions only the `REQUIRED` components of the verified Core runtime
-  contract (`z3`, `libpcre3` when absent, `git` presence); `CONDITIONAL`
-  components (`nim`, `lean`) are recorded as `skipped` and never installed.
+  provisions the `REQUIRED` components of the verified Core runtime contract
+  (`z3`, `libpcre3` when absent, `git` presence) plus, only when `rust-lane`
+  is selected, that lane's `charon`, `rustup`, and `lean` components. `nim`
+  and the Lean kernel/replay lanes are recorded as `skipped` and never
+  installed.
 - No `evidence-verify --kernel` / full-profile verification from the Action:
   the bundle follow-up uses `--profile core` (bundle-only legs). Kernel
   re-execution (`--kernel`) requires the pinned Lean/Z3 toolchain and the
@@ -591,12 +612,17 @@ stays inert for ticket-wait and passes.
   into `/usr/lib/x86_64-linux-gnu` when absent, requiring root or passwordless
   `sudo`). Hosted `ubuntu-24.04` images lack `libpcre3` by default; the
   adapter's libpcre3 materialization changes the host library directory and
-  fails closed without privilege. For full prove lanes the Core-documented
-  Nim/Lean toolchain remains a runner prerequisite, not provisioned by the
-  Action. On `ci-result` releases, `ax version --preflight --json` is the
-  authority: it evaluates Core's runtime contract manifest and must report
-  `READY` for `linux-x86_64` (REQUIRED: `z3` 4.13.3, `git`, `libpcre3`; `nim`
-  and `lean` are CONDITIONAL and not selected by the adapter; `jq` is
+  fails closed without privilege. For `rust-lane` (Cargo subjects or explicit
+  `runtime-lane: rust-lane`) the adapter also provisions the contract-pinned
+  `charon`, `rustup` (pinned nightly toolchain + `rustc-dev`/`llvm-tools`/
+  `rust-src`), and `lean` (Lean 4.33.0) components into isolated
+  `$RUNNER_TEMP` homes. For other prove lanes (Nim replay, Lean kernel) the
+  Core-documented toolchain remains a runner prerequisite, not provisioned by
+  the Action. On `ci-result` releases, `ax version --preflight --json
+  [--lane <lane>]` is the authority: it evaluates Core's runtime contract
+  manifest and must report `READY` for `linux-x86_64` (REQUIRED: `z3` 4.13.3,
+  `git`, `libpcre3`; `rust-lane`: `charon`, `rustup`, `lean`; other
+  CONDITIONAL components are not selected by the adapter; `jq` is
   `NOT_REQUIRED`).
 - Repository protection: this repository's `main` branch and `v*` tags are
   protected by active rulesets (`main-branch-protection`,
