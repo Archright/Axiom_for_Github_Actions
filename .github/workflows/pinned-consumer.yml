@@ -54,7 +54,7 @@ jobs:
                       "id": "pinned-1",
                       "target": "smoke::smoke",
                       "logic": "axiom-ir-v1",
-                      "expression": "true",
+                      "expression": "BIN(boEq,V(n:BV64),L(5))",
                   }
               ],
           }
@@ -136,6 +136,9 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # The published canonical claim-form fixture must classify as a
+            # recognized capability fact, never MALFORMED_CLAIM_IR.
+            jq -e '(((.display // .reportJson.display).propositions) // [])[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$REPORT_PATH" >/dev/null
             # P6 optional diagnostics (v0.7.3+): the smoke fixture has no
             # governed unit, so v0.7.3+ omits the block. The pinned action
             # (P6 consumer) must emit the emission summary and report 0/0.

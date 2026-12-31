@@ -297,6 +297,36 @@ when the checkout is the merge commit); the subject checkout must have an
 `origin` remote whose repository matches the declared `subject.repository`.
 The Action never rewrites the proposals document.
 
+Canonical claim-form example (`logic: "axiom-ir-v1"`):
+
+```json
+{
+  "schema_version": 2,
+  "subject": {"repository": "owner/repo", "commit": "<40-hex-sha1>"},
+  "agent": {"id": "my-agent", "version": "1.0.0"},
+  "propositions": [
+    {
+      "id": "claim-1",
+      "target": "module::symbol",
+      "logic": "axiom-ir-v1",
+      "expression": "BIN(boEq,V(n:BV64),L(5))"
+    }
+  ]
+}
+```
+
+`axiom-ir-v1` accepts only a canonical serialized Axiom `IRExpr` string (see
+Axiom Core `docs/spec/byo_agent_proposition_contract.md` section 14). The
+grammar is closed: bare `true`/`false` is not an `IRExpr` and `L(true)` is not
+a Bool literal -- `L(n)` is an integer (`BV64`) literal. Bool terms are
+comparisons or Boolean operators; for example `BIN(boEq,L(0),L(0))` is the
+canonical always-true Bool expression. A structured claim uses
+`logic: "axiom-claim-ir-v1"` with a JSON-object `expression` such as
+`{"version":1,"targets":["module::symbol"],"post":["BIN(boEq,V(n:BV64),L(5))"]}`.
+A malformed claim expression is classified `MALFORMED_CLAIM_IR` (an
+`INCAPABLE` capability fact, not a document rejection) and is never accepted
+as a looser spelling.
+
 ## Runtime prerequisites
 
 The Action verifies and runs the official `ax` bundle. For releases whose
