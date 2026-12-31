@@ -338,7 +338,10 @@ Activated only when the verified release manifest carries a 64-hex
    - `subjectStatus.matchesCurrent == true` and `subjectStatus.current`
      matches the checked-out commit/tree (`axiom.run-subject.v1`);
    - closed verdict vocabulary (`PASS`/`FAIL`/`BLOCKED`/`INCONCLUSIVE`),
-     closed `basis`, `gateVerdict` consistent with verdict, boolean
+     closed `basis` (`PROVEN`/`REUSED`/`NO_OBLIGATION`/`DISPROVED`/`NONE`;
+     `DISPROVED` is the v0.10.2+ replay-confirmed proof-level `FAIL`
+     basis, `NONE` is `FAIL` without established disproof evidence and
+     `BLOCKED`/`INCONCLUSIVE`), `gateVerdict` consistent with verdict, boolean
      completeness fields, array `reuseConditions`, object `executionIdentity`,
      `exit.exitCode` 0/1 consistent with verdict, and `exit.axis` consistent
      with `exitCode`;

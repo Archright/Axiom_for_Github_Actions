@@ -150,7 +150,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.1
+          axiom-release-tag: v0.10.2
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
@@ -265,7 +265,7 @@ jobs:
             # output stays empty.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "9624101b1822785b2517b435fac7b40cdb39d75afde544aebc6362276b8ba5cc"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "0d32f22b6f6cf4350e81f3bed214bd56bcb8cfa93f5ccedd765dbbe3328ae969"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"
@@ -400,7 +400,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.1
+          axiom-release-tag: v0.10.2
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
@@ -471,6 +471,10 @@ jobs:
             # job loudly instead of passing on attempted=true alone.
             . scripts/lib/ci_replay.sh
             replay_assert_expected_verdict "$CI_RESULT_PATH" DISPROVED "real-subject ticket-wait lane"
+            # v0.10.2+ (#1754/#1759): the run-level basis must also record the
+            # replay-confirmed disproof; a display-only DISPROVED with basis=NONE
+            # means the pinned bundle predates the evidence gate and must fail.
+            jq -e '.runOutcome.basis == "DISPROVED"' "$CI_RESULT_PATH" >/dev/null
             # P6 optional diagnostics (v0.7.3+): the ticket-wait unit's resolved
             # declaration location is emitted from the measured checkout bytes
             # (declared source_location input is not the source of truth). The
@@ -660,12 +664,12 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Run Axiom composite action (v0.10.1 rust-lane)
+      - name: Run Axiom composite action (v0.10.2 rust-lane)
         id: run-axiom
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.1
+          axiom-release-tag: v0.10.2
           proposals-path: .axiom-ci/rust-proposals.json
           subject-path: .axiom-ci/rust-subject
           subject-repository: ${{ github.repository }}
