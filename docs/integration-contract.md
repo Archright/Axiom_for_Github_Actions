@@ -337,11 +337,12 @@ Activated only when the verified release manifest carries a 64-hex
      `subject-repository` (case-insensitive);
    - `subjectStatus.matchesCurrent == true` and `subjectStatus.current`
      matches the checked-out commit/tree (`axiom.run-subject.v1`);
-   - closed verdict vocabulary (`PASS`/`FAIL`/`BLOCKED`/`INCONCLUSIVE`),
-     closed `basis` (`PROVEN`/`REUSED`/`NO_OBLIGATION`/`DISPROVED`/`NONE`;
-     `DISPROVED` is the v0.10.2+ replay-confirmed proof-level `FAIL`
-     basis, `NONE` is `FAIL` without established disproof evidence and
-     `BLOCKED`/`INCONCLUSIVE`), `gateVerdict` consistent with verdict, boolean
+   - closed verdict vocabulary (`PASS`/`FAIL`/`BLOCKED`/`INCONCLUSIVE`) with
+     closed verdict->`basis` coupling: `PASS` accepts `PROVEN`/`REUSED`/
+     `NO_OBLIGATION`, `FAIL` accepts `DISPROVED`/`NONE` (`DISPROVED` is the
+     v0.10.2+ replay-confirmed proof-level `FAIL` basis; `NONE` is `FAIL`
+     without established disproof evidence), and `BLOCKED`/`INCONCLUSIVE`
+     accept only `NONE`; `gateVerdict` consistent with verdict, boolean
      completeness fields, array `reuseConditions`, object `executionIdentity`,
      `exit.exitCode` 0/1 consistent with verdict, and `exit.axis` consistent
      with `exitCode`;
@@ -350,7 +351,10 @@ Activated only when the verified release manifest carries a 64-hex
    Then `verdict` is `runOutcome.verdict` verbatim and `ci-result-path` points
    to the document. Any validation or consistency failure removes the document
    and fails closed (`verdict=UNKNOWN`, `ci-result-path` empty, non-zero adapter
-   exit).
+   exit). A `runOutcome.verdict`/`basis` vocabulary or coupling violation is
+   reported with a named reason (`RUN_OUTCOME_VERDICT_UNKNOWN`,
+   `RUN_OUTCOME_BASIS_UNKNOWN`, or `RUN_OUTCOME_VERDICT_BASIS_MISMATCH`); the
+   accepted vocabulary is drift-guarded against Core's `RunVerdictBasis` enum.
 
 If `ax prove` exits 2, 3, or 4 in `ci-result` mode, `ax report --ci-result` is
 not invoked and the mechanical exit projection applies (`INTERNAL_ERROR`,

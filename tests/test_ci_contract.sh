@@ -23,6 +23,20 @@ expect_fail() {
   if "$@"; then bad "$label"; else ok "$label"; fi
 }
 
+expect_fail_reason() {
+  local label="$1"
+  local want_reason="$2"
+  shift 2
+  local err
+  if err="$("$@" 2>&1 >/dev/null)"; then
+    bad "$label (expected failure, document was accepted)"
+  elif [[ "$err" == *"$want_reason"* ]]; then
+    ok "$label"
+  else
+    bad "$label (expected reason $want_reason, got: ${err:-<empty>})"
+  fi
+}
+
 VER=0.8.0
 BIN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 REPO=acme/subject
@@ -30,6 +44,11 @@ COMMIT=1111111111111111111111111111111111111111
 PASS_JSON="$FIXTURES/ci_result_pass.json"
 INC_JSON="$FIXTURES/ci_result_inconclusive.json"
 PRE_JSON="$FIXTURES/runtime_preflight_ready.json"
+V0102_VER=0.10.2
+V0102_BIN=e34743ccea9fd45d07181c0bd7541472cec15a78d352247d970b4a562e0610f5
+V0102_REPO=iftech/nim-libp2p
+V0102_COMMIT=583f2c2e0bb005a82af40eed73d1dbb6ea798227
+DISPROVED_JSON="$FIXTURES/ci_result_v0.10.2_disproved.json"
 
 expect_pass "valid execution-bound PASS document" \
   ci_result_validate "$PASS_JSON" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
@@ -122,18 +141,76 @@ jq '.runOutcome.basis = "TELEMETRY"' "$PASS_JSON" > "$TMP/bad_basis.json"
 expect_fail "rejects unknown runOutcome.basis" \
   ci_result_validate "$TMP/bad_basis.json" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
 
-# v0.10.2+ (#1754/#1759): a proof-level FAIL whose failing unit has
-# replay-confirmed disproof evidence carries basis=DISPROVED. It is part of
-# Core's closed basis vocabulary (axiom.ci-result.v1 schema) and must be
-# accepted; the same document with basis=NONE remains accepted.
-jq '.runOutcome.verdict = "FAIL"
-    | .runOutcome.basis = "DISPROVED"
+# Golden v0.10.2 fixture captured verbatim from the real-subject composite
+# action repro (not hand-written):
+#   INPUT_AXIOM_RELEASE_TAG=v0.10.2 INPUT_PROPOSALS_PATH=.axiom-ci/proposals.json \
+#     INPUT_SUBJECT_PATH=subject INPUT_SUBJECT_REPOSITORY=iftech/nim-libp2p \
+#     bash scripts/run-axiom.sh
+#   cp "$RUNNER_TEMP/axiom-diagnostic/ci-result.json" \
+#     tests/fixtures/ci_result_v0.10.2_disproved.json
+# The retained document is Core's `ax report --ci-result --state-file <state>
+# --subject-root <subject>` output for Axiom v0.10.2 (bundle sha256 8295bb60...,
+# binary sha256 e34743cc...) on iftech/nim-libp2p@583f2c2e and carries
+# runOutcome {verdict: FAIL, basis: DISPROVED}. It is the source for the
+# negative coupling fixtures derived below with jq.
+expect_pass "accepts captured v0.10.2 FAIL/DISPROVED document" \
+  ci_result_validate "$DISPROVED_JSON" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+[ "$(ci_result_verdict "$DISPROVED_JSON")" = "FAIL" ] \
+  && ok "verdict prints FAIL verbatim for captured DISPROVED document" \
+  || bad "verdict prints FAIL verbatim for captured DISPROVED document"
+
+# Coupling table: PASS -> PROVEN/REUSED/NO_OBLIGATION, FAIL -> DISPROVED/NONE,
+# BLOCKED/INCONCLUSIVE -> NONE. Mismatches fail closed with a named reason.
+jq '.runOutcome.verdict = "PASS"
+    | .runOutcome.gateVerdict = "PASS"
+    | .runOutcome.verificationComplete = true
+    | .exit.axis = "CONTINUE"
+    | .exit.exitCode = 0' "$DISPROVED_JSON" > "$TMP/v0102_pass_disproved.json"
+expect_fail_reason "rejects PASS/DISPROVED with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0102_pass_disproved.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "PROVEN"' "$DISPROVED_JSON" > "$TMP/v0102_fail_proven.json"
+expect_fail_reason "rejects FAIL/PROVEN with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0102_fail_proven.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "INCONCLUSIVE"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "UNRESOLVED"
+    | .exit.exitCode = 1' "$DISPROVED_JSON" > "$TMP/v0102_inconclusive_disproved.json"
+expect_fail_reason "rejects INCONCLUSIVE/DISPROVED with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0102_inconclusive_disproved.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "NONE"' "$DISPROVED_JSON" > "$TMP/v0102_fail_none.json"
+expect_pass "accepts FAIL/NONE (FAIL without established disproof evidence)" \
+  ci_result_validate "$TMP/v0102_fail_none.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "PASS"
+    | .runOutcome.basis = "NONE"
+    | .runOutcome.gateVerdict = "PASS"
+    | .runOutcome.verificationComplete = true
+    | .exit.axis = "CONTINUE"
+    | .exit.exitCode = 0' "$DISPROVED_JSON" > "$TMP/v0102_pass_none.json"
+expect_fail_reason "rejects PASS/NONE with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0102_pass_none.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "BLOCKED"
+    | .runOutcome.basis = "NONE"
     | .runOutcome.gateVerdict = "FAIL"
     | .runOutcome.verificationComplete = false
     | .exit.axis = "BLOCK"
-    | .exit.exitCode = 1' "$PASS_JSON" > "$TMP/disproved_basis.json"
-expect_pass "accepts DISPROVED runOutcome.basis for a proof-level FAIL" \
-  ci_result_validate "$TMP/disproved_basis.json" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
+    | .exit.exitCode = 1' "$DISPROVED_JSON" > "$TMP/v0102_blocked_none.json"
+expect_pass "accepts BLOCKED/NONE" \
+  ci_result_validate "$TMP/v0102_blocked_none.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "PARTIAL"' "$DISPROVED_JSON" > "$TMP/v0102_unknown_basis.json"
+expect_fail_reason "rejects unknown future basis value with named reason" \
+  "RUN_OUTCOME_BASIS_UNKNOWN" \
+  ci_result_validate "$TMP/v0102_unknown_basis.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
 
 # Static binding document accepted only in static mode
 jq '
@@ -274,6 +351,28 @@ expect_fail "multi-lane document rejected when only rust-lane was requested" \
 jq '.lanes = ["counterexample-replay", "rust-lane"]' "$TMP/pre_rust_replay_lanes.json" > "$TMP/pre_rust_replay_lanes_reordered.json"
 expect_fail "multi-lane order must match the requested lane list" \
   runtime_preflight_validate "$TMP/pre_rust_replay_lanes_reordered.json" "$VER" linux-x86_64 "rust-lane,counterexample-replay"
+
+# Drift guard: Core's closed RunVerdictBasis enum (vendored manifest at
+# Core v0.10.2 source commit b80f7c33) must match the accepted basis vocabulary
+# encoded in scripts/lib/ci_contract.sh. If Core adds an enum value, update both
+# the manifest and CI_RESULT_BASIS_BY_VERDICT together; no network is used.
+CORE_BASIS_MANIFEST="$FIXTURES/core_run_verdict_basis_v0.10.2.json"
+if jq -e '.values as $v | ($v | type == "array") and ($v | length > 0) and (($v | unique | length) == ($v | length))' "$CORE_BASIS_MANIFEST" >/dev/null; then
+  ok "drift guard: Core basis vocabulary manifest is well-formed"
+else
+  bad "drift guard: Core basis vocabulary manifest is malformed"
+fi
+expected_basis_set="$(jq -r '.values | sort | join(",")' "$CORE_BASIS_MANIFEST")"
+if [ -z "${CI_RESULT_BASIS_BY_VERDICT:-}" ]; then
+  bad "drift guard: CI_RESULT_BASIS_BY_VERDICT missing from scripts/lib/ci_contract.sh"
+else
+  actual_basis_set="$(printf '%s' "$CI_RESULT_BASIS_BY_VERDICT" | jq -r '[.[][]] | unique | sort | join(",")')"
+  if [ "$expected_basis_set" = "$actual_basis_set" ]; then
+    ok "drift guard: validator basis vocabulary matches Core RunVerdictBasis enum ($actual_basis_set)"
+  else
+    bad "drift guard: validator basis vocabulary drifted from Core RunVerdictBasis enum (core=$expected_basis_set validator=$actual_basis_set)"
+  fi
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "ci_contract tests: $failures failure(s)" >&2
