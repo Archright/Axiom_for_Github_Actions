@@ -26,10 +26,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/ci_bundle.sh"
 # shellcheck source=lib/ci_runtime.sh
 . "$SCRIPT_DIR/lib/ci_runtime.sh"
+# shellcheck source=lib/ci_replay.sh
+. "$SCRIPT_DIR/lib/ci_replay.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
 CI_RESULT_PATH=""
+REPLAY_REQUIRED="false"
+REPLAY_SPEC_IDS=""
+REPLAY_LANE=""
+RUNTIME_LANES=""
 CAPSULE_STATUS="not-attempted"
 CAPSULE_PATH=""
 CAPSULE_VERDICT=""
@@ -196,6 +202,7 @@ esac
 if [ -z "$RUNTIME_LANE" ] && [ -f "$SUBJECT_DIR/Cargo.toml" ]; then
   RUNTIME_LANE="rust-lane"
 fi
+RUNTIME_LANES="$RUNTIME_LANE"
 
 # Optional customer scope lock (workspace-relative). When set, it is seeded
 # into the state root at data/verification_scope.lock instead of the bundle's
@@ -357,6 +364,7 @@ fi
 
 CONTRACT_MODE="legacy"
 RUNTIME_BOOTSTRAP_SUMMARY="$DIAG_DIR/runtime-bootstrap.json"
+REPLAY_PREREQ_SUMMARY="$DIAG_DIR/replay-prerequisites.json"
 if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
   CONTRACT_PATH="$BUNDLE_ROOT/config/runtime/axiom.runtime-contract.json"
   [ -f "$CONTRACT_PATH" ] \
@@ -366,13 +374,32 @@ if [ -n "$MANIFEST_RUNTIME_CONTRACT_SHA" ]; then
     || fail "extracted runtime contract sha256 does not match manifest runtimeContractSha256"
   cp "$CONTRACT_PATH" "$DIAG_DIR/axiom.runtime-contract.json"
 
+  # Replay prerequisite detection: a lane-form proposition whose committed
+  # bundle spec stamps a replay harness (config/spec/**/*.json with a `replay`
+  # object) executes the Nim counterexample-replay harness. Resolve the
+  # proposal specIds against the verified bundle catalog (no hardcoded spec
+  # ids) and select the contract lane that provisions/checks `nim`; the
+  # subject dependency roots are checked fail-closed after preflight.
+  REPLAY_SPEC_IDS="$(replay_required_spec_ids "$PROPOSALS_SRC" "$BUNDLE_ROOT")"
+  if [ -n "$REPLAY_SPEC_IDS" ]; then
+    REPLAY_REQUIRED="true"
+    REPLAY_LANE="$(runtime_contract_lane_for_component "$CONTRACT_PATH" nim || true)"
+    if [ -z "$REPLAY_LANE" ]; then
+      fail "replay prerequisite missing: runtime contract declares no selectable lane for replay toolchain component 'nim' (replay-stamping spec(s): $(printf '%s' "$REPLAY_SPEC_IDS" | tr '\n' ' '))"
+    fi
+    case ",$RUNTIME_LANES," in
+      *",$REPLAY_LANE,"*) ;;
+      *) RUNTIME_LANES="${RUNTIME_LANES:+$RUNTIME_LANES,}$REPLAY_LANE" ;;
+    esac
+  fi
+
   # Manifest-driven runtime bootstrap (Core runtime contract consumption):
   # only after the contract bytes are bound to the attested manifest do we
   # read REQUIRED components, officialSource, and pinned sha256 assets. All
   # provisioning is fail-closed; Core's own `ax version --preflight --json`
   # remains the final READY authority below.
   if ! runtime_bootstrap "$WORK_ROOT/runtime" "$CONTRACT_PATH" \
-       "linux-x86_64" "$DIAG_DIR" "$RUNTIME_LANE"; then
+       "linux-x86_64" "$DIAG_DIR" "$RUNTIME_LANES"; then
     # Do not fail the adapter here: the contract is a capability declaration,
     # Core preflight is the authority that decides READY/NOT_READY. Record
     # the bootstrap summary and let preflight run so its JSON carries the
@@ -407,8 +434,12 @@ fi
 # --- 2b. Verify Core's runtime contract preflight (P3) ------------------------
 if [ "$CONTRACT_MODE" = "ci-result" ]; then
   PREFLIGHT_ARGS=(version --preflight --json)
-  if [ -n "$RUNTIME_LANE" ]; then
-    PREFLIGHT_ARGS+=(--lane "$RUNTIME_LANE")
+  PREFLIGHT_LANES=()
+  if [ -n "$RUNTIME_LANES" ]; then
+    IFS=',' read -r -a PREFLIGHT_LANES <<< "$RUNTIME_LANES"
+    for lane in "${PREFLIGHT_LANES[@]}"; do
+      PREFLIGHT_ARGS+=(--lane "$lane")
+    done
   fi
   set +e
   (
@@ -417,12 +448,71 @@ if [ "$CONTRACT_MODE" = "ci-result" ]; then
   ) > "$DIAG_DIR/runtime-preflight.json" 2> "$DIAG_DIR/runtime-preflight.err"
   PREFLIGHT_EXIT=$?
   set -e
-  if [ "$PREFLIGHT_EXIT" -ne 0 ] || ! runtime_preflight_validate "$DIAG_DIR/runtime-preflight.json" "$AXIOM_VERSION" "linux-x86_64" "$RUNTIME_LANE"; then
+  if [ "$PREFLIGHT_EXIT" -ne 0 ] || ! runtime_preflight_validate "$DIAG_DIR/runtime-preflight.json" "$AXIOM_VERSION" "linux-x86_64" "$RUNTIME_LANES"; then
     if [ -s "$DIAG_DIR/runtime-preflight.err" ]; then
       sed -n '1,20p' "$DIAG_DIR/runtime-preflight.err" >&2
     fi
-    fail "ax version --preflight did not report READY for linux-x86_64${RUNTIME_LANE:+ lane $RUNTIME_LANE} on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json)"
+    PREFLIGHT_BLOCKERS=""
+    if [ -f "$DIAG_DIR/runtime-preflight.json" ]; then
+      PREFLIGHT_BLOCKERS="$(jq -r '[.blockers[]? | ((.component // "?") + ": " + (.reason // ""))] | join("; ")' "$DIAG_DIR/runtime-preflight.json" 2>/dev/null || true)"
+    fi
+    fail "ax version --preflight did not report READY for linux-x86_64${RUNTIME_LANES:+ lanes $RUNTIME_LANES} on $TAG (exit $PREFLIGHT_EXIT; see runtime-preflight.json${PREFLIGHT_BLOCKERS:+; blockers: $PREFLIGHT_BLOCKERS})"
   fi
+fi
+
+# --- 2c. Replay prerequisites (fail closed before prove) ---------------------
+# When a replay-stamping lane is selected, the subject's replay dependency
+# roots must be available before prove. AXIOM_REPLAY_DEP_PATHS (':' -separated
+# existing directories) is the documented override; otherwise a populated
+# Nimble store under $HOME/.nimble is required. Missing/invalid roots fail
+# closed here with a named prerequisite instead of letting the replay degrade
+# silently to propositionVerdict=UNKNOWN.
+REPLAY_DEP_JSON="$(jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" '{
+  envVar: $env,
+  source: "not-required",
+  status: "not-required",
+  detail: "no replay-stamping lane selected by the proposals document",
+  entries: []
+}')"
+REPLAY_DEP_OK="true"
+if [ "$REPLAY_REQUIRED" = "true" ]; then
+  if REPLAY_DEP_JSON="$(replay_dependency_roots_assess "${AXIOM_REPLAY_DEP_PATHS:-}" "${HOME:-}")"; then
+    REPLAY_DEP_OK="true"
+  else
+    REPLAY_DEP_OK="false"
+  fi
+fi
+REPLAY_TOOLCHAIN_JSON='{"component":"nim","status":"not-selected","checked":false,"ok":false,"observed":"","expectedVersion":""}'
+if [ -f "$DIAG_DIR/runtime-preflight.json" ]; then
+  REPLAY_TOOLCHAIN_JSON="$(jq -c '
+    [(.components // [])[] | select(.name == "nim") |
+      {component: "nim", requirement: .requirement, expectedVersion: .expectedVersion,
+       status: .status, checked: .checked, ok: .ok, observed: .observed}] | .[0] //
+    {component: "nim", status: "absent", checked: false, ok: false, observed: "", expectedVersion: ""}
+  ' "$DIAG_DIR/runtime-preflight.json" 2>/dev/null || printf '%s' "$REPLAY_TOOLCHAIN_JSON")"
+fi
+REPLAY_LANES_JSON="$(jq -n --arg lanes "$RUNTIME_LANES" '$lanes | split(",") | map(select(length > 0))')"
+REPLAY_SPECS_JSON="$(jq -n --arg specs "$REPLAY_SPEC_IDS" '$specs | split("\n") | map(select(length > 0))')"
+jq -n \
+  --arg required "$REPLAY_REQUIRED" \
+  --argjson specs "$REPLAY_SPECS_JSON" \
+  --argjson lanes "$REPLAY_LANES_JSON" \
+  --argjson toolchain "$REPLAY_TOOLCHAIN_JSON" \
+  --argjson dependency_roots "$REPLAY_DEP_JSON" \
+  '{
+    schemaVersion: "axiom.github.replay-prerequisites.v1",
+    required: ($required == "true"),
+    specIds: $specs,
+    lanes: $lanes,
+    toolchain: $toolchain,
+    dependencyRoots: $dependency_roots
+  }' > "$REPLAY_PREREQ_SUMMARY" \
+  || fail "failed to write replay-prerequisites.json"
+
+if [ "$REPLAY_REQUIRED" = "true" ] && [ "$REPLAY_DEP_OK" != "true" ]; then
+  REPLAY_DEP_DETAIL="$(jq -r '.detail' <<<"$REPLAY_DEP_JSON")"
+  REPLAY_SPECS_DISPLAY="$(printf '%s' "$REPLAY_SPEC_IDS" | tr '\n' ' ' | sed 's/ $//')"
+  fail "replay prerequisite missing: subject dependency roots unavailable for replay-stamping spec(s) [$REPLAY_SPECS_DISPLAY] ($REPLAY_DEP_DETAIL); set AXIOM_REPLAY_DEP_PATHS to ':'-separated existing package roots or populate \$HOME/.nimble/pkgs2; see replay-prerequisites.json"
 fi
 
 # --- 3. Run ax against the workspace as an external subject ------------------
@@ -678,6 +768,7 @@ jq -n \
   --arg contract_mode "$CONTRACT_MODE" \
   --arg subject_binding "$SUBJECT_BINDING" \
   --arg runtime_lane "$RUNTIME_LANE" \
+  --arg runtime_lanes "$RUNTIME_LANES" \
   --arg scope_lock_source "$SCOPE_LOCK_SOURCE" \
   --arg scope_lock_sha256 "$SCOPE_LOCK_SHA" \
   --arg runtime_contract_sha256 "$MANIFEST_RUNTIME_CONTRACT_SHA" \
@@ -686,6 +777,7 @@ jq -n \
   --arg evidence_verifier_sha256 "$MANIFEST_EVIDENCE_VERIFIER_SHA" \
   --arg verifier_build_id "$MANIFEST_VERIFIER_BUILD_ID" \
   --slurpfile runtime_bootstrap "$RUNTIME_BOOTSTRAP_SUMMARY" \
+  --slurpfile replay_prerequisites "$REPLAY_PREREQ_SUMMARY" \
   --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
   --slurpfile capsule_summary "$CAPSULE_SUMMARY" \
   --slurpfile bundle_summary "$BUNDLE_SUMMARY" \
@@ -712,6 +804,7 @@ jq -n \
       sha256: $proposals_sha256
     },
     runtimeLane: (if $runtime_lane == "" then null else $runtime_lane end),
+    runtimePreflightLanes: ($runtime_lanes | split(",") | map(select(length > 0))),
     scopeLock: {
       source: $scope_lock_source,
       sha256: $scope_lock_sha256
@@ -724,6 +817,7 @@ jq -n \
     },
     statePersisted: $state_persisted,
     runtimeBootstrap: ($runtime_bootstrap[0] // null),
+    replay: ($replay_prerequisites[0] // null),
     diagnostics: ($diagnostics_summary[0] // null),
     capsule: ($capsule_summary[0] // null),
     bundle: ($bundle_summary[0] // null)
@@ -753,6 +847,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| proof state persisted | \`$STATE_PRESENT\` |"
     if [ -f "$RUNTIME_BOOTSTRAP_SUMMARY" ]; then
       echo "| runtime bootstrap | \`$(jq -r '.status' "$RUNTIME_BOOTSTRAP_SUMMARY")\` (\`$(jq -r '.provisionedCount' "$RUNTIME_BOOTSTRAP_SUMMARY")\`/$(jq -r '.componentCount' "$RUNTIME_BOOTSTRAP_SUMMARY") provisioned; manifest-driven, Core preflight authoritative) |"
+    fi
+    if [ -f "$REPLAY_PREREQ_SUMMARY" ]; then
+      echo "| replay prerequisites | required=\`$(jq -r '.required' "$REPLAY_PREREQ_SUMMARY")\`; dependency roots=\`$(jq -r '.dependencyRoots.source' "$REPLAY_PREREQ_SUMMARY")/$(jq -r '.dependencyRoots.status' "$REPLAY_PREREQ_SUMMARY")\` |"
     fi
     if [ "$DIAGNOSTICS_PRESENT" = "true" ] && [ "$DIAGNOSTICS_VALID" = "true" ]; then
       echo "| Core diagnostics | \`$(jq -r '.annotationCount' "$DIAGNOSTICS_SUMMARY")\` annotation(s) emitted, \`$(jq -r '.omittedCount' "$DIAGNOSTICS_SUMMARY")\` omitted (cap) |"

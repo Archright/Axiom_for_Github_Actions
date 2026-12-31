@@ -1,0 +1,8 @@
+{
+  "specId": "SPEC-FIXTURE-PLAIN",
+  "ruleId": "fixture:plain-lane",
+  "ruleVersion": "1.0.0",
+  "capability": "fixture-plain",
+  "presencePolicy": "optional",
+  "precedence": 80
+}

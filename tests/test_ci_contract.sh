@@ -216,6 +216,52 @@ jq '(.components[] | select(.name == "rustup") | .checked) = false' "$TMP/pre_ru
 expect_fail "rejects rust-lane READY document with unchecked rustup" \
   runtime_preflight_validate "$TMP/pre_rust_rustup_unchecked.json" "$VER" linux-x86_64 rust-lane
 
+# Replay lane-aware preflight validation: counterexample-replay selects nim.
+jq '.lanes = ["counterexample-replay"] | .components += [
+      {name: "nim", requirement: "CONDITIONAL", requiredFor: ["counterexample-replay", "claim-v2-replay"], condition: "",
+       expectedVersion: "2.2.10", versionMatch: "output-contains",
+       probe: "nim --version", officialSource: "https://github.com/nim-lang/nightlies/releases/tag/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef",
+       sourceAssetSha256: [], failureReason: "nim missing", checked: true, present: true,
+       observed: "Nim Compiler Version 2.2.10 [Linux: amd64]", ok: true, status: "OK"},
+      {name: "lean", requirement: "CONDITIONAL", requiredFor: ["lean-kernel-verify", "claim-v2-replay"], condition: "",
+       expectedVersion: "4.33.0", versionMatch: "output-contains",
+       probe: "lake --version", officialSource: "https://github.com/leanprover/lean4/releases/tag/v4.33.0",
+       sourceAssetSha256: [], failureReason: "lean missing", checked: false, present: false,
+       observed: "", ok: true, status: "NOT_SELECTED"}
+    ]' "$PRE_JSON" > "$TMP/pre_replay_lane.json"
+expect_pass "valid READY counterexample-replay preflight document accepted" \
+  runtime_preflight_validate "$TMP/pre_replay_lane.json" "$VER" linux-x86_64 counterexample-replay
+expect_fail "replay-lane document rejected when no lane was requested" \
+  runtime_preflight_validate "$TMP/pre_replay_lane.json" "$VER" linux-x86_64
+expect_fail "no-lane document rejected when replay lane was requested" \
+  runtime_preflight_validate "$PRE_JSON" "$VER" linux-x86_64 counterexample-replay
+jq '(.components[] | select(.name == "nim") | .status) = "NOT_SELECTED" | (.components[] | select(.name == "nim") | .checked) = false' \
+  "$TMP/pre_replay_lane.json" > "$TMP/pre_replay_nim_not_selected.json"
+expect_fail "rejects READY replay-lane document with nim NOT_SELECTED" \
+  runtime_preflight_validate "$TMP/pre_replay_nim_not_selected.json" "$VER" linux-x86_64 counterexample-replay
+jq '(.components[] | select(.name == "nim") | .ok) = false | (.components[] | select(.name == "nim") | .status) = "BLOCKED"' \
+  "$TMP/pre_replay_lane.json" > "$TMP/pre_replay_nim_blocked.json"
+expect_fail "rejects READY replay-lane document with blocked nim" \
+  runtime_preflight_validate "$TMP/pre_replay_nim_blocked.json" "$VER" linux-x86_64 counterexample-replay
+
+# Multi-lane validation (rust-lane + replay lane): echoes both lanes and
+# requires both component sets checked and OK.
+jq '.lanes = ["rust-lane", "counterexample-replay"] |
+    .components += [
+      {name: "nim", requirement: "CONDITIONAL", requiredFor: ["counterexample-replay", "claim-v2-replay"], condition: "",
+       expectedVersion: "2.2.10", versionMatch: "output-contains",
+       probe: "nim --version", officialSource: "https://github.com/nim-lang/nightlies/releases/tag/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef",
+       sourceAssetSha256: [], failureReason: "nim missing", checked: true, present: true,
+       observed: "Nim Compiler Version 2.2.10 [Linux: amd64]", ok: true, status: "OK"}
+    ]' "$TMP/pre_rust_lane.json" > "$TMP/pre_rust_replay_lanes.json"
+expect_pass "valid READY multi-lane (rust-lane,counterexample-replay) document accepted" \
+  runtime_preflight_validate "$TMP/pre_rust_replay_lanes.json" "$VER" linux-x86_64 "rust-lane,counterexample-replay"
+expect_fail "multi-lane document rejected when only rust-lane was requested" \
+  runtime_preflight_validate "$TMP/pre_rust_replay_lanes.json" "$VER" linux-x86_64 rust-lane
+jq '.lanes = ["counterexample-replay", "rust-lane"]' "$TMP/pre_rust_replay_lanes.json" > "$TMP/pre_rust_replay_lanes_reordered.json"
+expect_fail "multi-lane order must match the requested lane list" \
+  runtime_preflight_validate "$TMP/pre_rust_replay_lanes_reordered.json" "$VER" linux-x86_64 "rust-lane,counterexample-replay"
+
 if [ "$failures" -ne 0 ]; then
   echo "ci_contract tests: $failures failure(s)" >&2
   exit 1

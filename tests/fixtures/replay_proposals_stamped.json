@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "fixture/replay-subject",
+    "commit": "1111111111111111111111111111111111111111"
+  },
+  "agent": {
+    "id": "axiom-ci-replay-fixture",
+    "version": "0.1.0"
+  },
+  "propositions": [
+    {
+      "id": "replay-1",
+      "specId": "SPEC-FIXTURE-REPLAY",
+      "target": "fixture/module.nim::target"
+    }
+  ]
+}

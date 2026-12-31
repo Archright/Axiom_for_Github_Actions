@@ -1,0 +1,23 @@
+{
+  "specId": "SPEC-FIXTURE-REPLAY",
+  "ruleId": "fixture:replay-stamped-lane",
+  "ruleVersion": "1.0.0",
+  "capability": "fixture-replay",
+  "presencePolicy": "optional",
+  "precedence": 80,
+  "subject": {
+    "repository": "fixture/replay-subject",
+    "commit": "1111111111111111111111111111111111111111",
+    "module": "fixture/module.nim",
+    "symbols": ["target"],
+    "blobSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "replay": {
+    "templateId": "fixture-replay-v1",
+    "importModule": "fixture/module",
+    "observation": {
+      "kind": "single-call-int",
+      "slots": ["<module>", "<lit>"]
+    }
+  }
+}

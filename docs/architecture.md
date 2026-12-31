@@ -175,11 +175,19 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
   contract file against that digest, provisions the `REQUIRED` components from
   Core's manifest (`z3` temp extraction + `AXIOM_Z3_PATH`/PATH; `libpcre3`
   pinned `.deb` materialized into `/usr/lib/x86_64-linux-gnu` + `ldconfig` when
-  absent, requiring root/sudo; `git` presence; `nim`/`lean` recorded as
-  skipped), requires preflight `READY` for `linux-x86_64` before `ax prove`,
-  and fails closed otherwise (`verdict=UNKNOWN`, no verification verdict). The
-  adapter does not duplicate the component table; the manifest drives
-  provisioning and preflight is the final READY authority.
+  absent, requiring root/sudo; `git` presence), provisions lane-selected
+  CONDITIONAL components (`charon`/`rustup`/`lean` for `rust-lane`; pinned
+  `nim` 2.2.10 for the contract-derived replay lane when a proposal's bundle
+  spec stamps a replay harness), requires preflight `READY` for
+  `linux-x86_64` and the requested lanes before `ax prove`, and fails closed
+  otherwise (`verdict=UNKNOWN`, no verification verdict). Replay-stamping
+  lanes additionally require the subject's replay dependency roots
+  (`AXIOM_REPLAY_DEP_PATHS` override or a populated Nimble store); missing or
+  invalid roots fail closed before prove with a named prerequisite instead of
+  silently degrading to `propositionVerdict=UNKNOWN`. The adapter does not
+  duplicate the component table or hardcode spec ids; the verified manifest and
+  bundle catalog drive provisioning, and preflight is the final READY
+  authority.
 
 ### 4.4 Subject identity
 
@@ -259,12 +267,21 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
 - **`scripts/lib/ci_runtime.sh`** — Core runtime-contract consumption: validates
   `axiom.runtime-contract.v1` fail-closed, derives official download URLs from
   Core's manifest (`officialSource` + pinned `sha256` assets, no version table),
-  provisions `REQUIRED` components (`z3` temp extraction + `AXIOM_Z3_PATH`/PATH;
-  `libpcre3` pinned `.deb` materialized into `/usr/lib/x86_64-linux-gnu` +
-  `ldconfig` only when absent, requiring root/sudo; `git` presence), records
-  `CONDITIONAL` `nim`/`lean` as skipped, and writes `runtime-bootstrap.json`
-  (`diagnostic.json.runtimeBootstrap`). Core preflight remains the READY
-  authority; the subject tree is never touched.
+  derives a minimal contract lane for a required component
+  (`runtime_contract_lane_for_component`), provisions `REQUIRED` components
+  (`z3` temp extraction + `AXIOM_Z3_PATH`/PATH; `libpcre3` pinned `.deb`
+  materialized into `/usr/lib/x86_64-linux-gnu` + `ldconfig` only when absent,
+  requiring root/sudo; `git` presence) plus lane-selected CONDITIONAL
+  components (`charon`/`rustup`/`lean` for `rust-lane`, pinned `nim` 2.2.10 for
+  the replay lane), records unselected `CONDITIONAL` components as skipped, and
+  writes `runtime-bootstrap.json` (`diagnostic.json.runtimeBootstrap`). Core
+  preflight remains the READY authority; the subject tree is never touched.
+- **`scripts/lib/ci_replay.sh`** — replay prerequisite helpers: resolves
+  proposal `specId`s against the verified bundle's `config/spec/**/*.json`
+  catalog to detect replay-stamping specs without hardcoding ids; assesses
+  `AXIOM_REPLAY_DEP_PATHS` (override, normalized like Core) or a populated
+  Nimble store and fails closed when absent/invalid; asserts expected
+  proposition verdicts (`DISPROVED` vs degraded `UNKNOWN`) for CI evidence.
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   provision runtime from verified contract → preflight/run → consume CI result
   or project exit → render optional diagnostics → optional capsule follow-up →

@@ -37,8 +37,16 @@
 #     rustc-dev/llvm-tools/rust-src), lean (pinned elan installer -> isolated
 #     ELAN_HOME + leanprover/lean4:v<expectedVersion>). Every asset digest is
 #     read from the verified contract; nothing is trusted without the sha256.
-#   - Other CONDITIONAL components (nim, and lean when its lane is not
-#     selected): recorded as skipped so the diagnostic artifact stays truthful.
+#   - nim (selected by the replay lane derived from the contract when a
+#     proposal's catalog spec stamps a replay harness): the pinned Nim archive
+#     is downloaded, digest-checked, extracted into the temp runtime dir, and
+#     its bin/ directory prepended to PATH; `nim --version` must contain the
+#     contract expectedVersion. The subject's replay dependency roots remain a
+#     caller prerequisite (AXIOM_REPLAY_DEP_PATHS override or a populated
+#     Nimble store) and are checked fail-closed before prove.
+#   - Other CONDITIONAL components (for example lean/charon/rustup when only a
+#     replay lane is selected): recorded as skipped so the diagnostic artifact
+#     stays truthful.
 
 # runtime_contract_validate <contract-json>
 # Returns 0 only for a supported axiom.runtime-contract.v1 document with a
@@ -90,6 +98,32 @@ runtime_contract_component() {
   jq -ec --arg n "$name" '.components[] | select(.name == $n)' "$file" 2>/dev/null
 }
 
+# runtime_contract_lane_for_component <contract-json> <component-name>
+# Prints one lane from the component's declared `requiredFor` that selects the
+# component with the smallest number of additional CONDITIONAL components
+# (lexicographic tie-break). This lets the adapter request a contract lane for
+# a component the proposal run needs (for example `nim` for a replay-stamping
+# spec) without hardcoding a Core lane or spec id. Exits nonzero when the
+# component or its lanes are absent.
+runtime_contract_lane_for_component() {
+  local file="${1:-}" name="${2:-}" component lane
+  [ -f "$file" ] || return 1
+  component="$(runtime_contract_component "$file" "$name")" || return 1
+  lane="$(jq -r --argjson comp "$component" '
+    .components as $all |
+    ($comp.requiredFor // []) as $rf |
+    if ($rf | length) == 0 then empty else
+      [ $rf[] as $lane |
+        ($all | map(select(.requirement == "CONDITIONAL" and
+          (((.requiredFor // []) | index($lane)) != null))) | length) as $cost |
+        {lane: $lane, cost: $cost}
+      ] | sort_by(.cost, .lane) | .[0].lane
+    end
+  ' "$file" 2>/dev/null || true)"
+  [ -n "$lane" ] || return 1
+  printf '%s\n' "$lane"
+}
+
 # runtime_contract_asset_url <official-source> <asset-name>
 # Derives the official download URL for a pinned asset from Core's manifest.
 #   - an officialSource starting with https://github.com/<owner>/<repo>/releases/download/<tag>/<file>
@@ -133,11 +167,11 @@ runtime_contract_asset_name() {
 }
 
 # runtime_bootstrap <runtime-dir> <contract-json> <platform-id>
-#                              <diag-dir> [lane]
+#                              <diag-dir> [lane[,lane...]]
 # Provisions the REQUIRED runtime components plus the CONDITIONAL components
-# selected by <lane> (when non-empty) from the verified Core contract into
-# <runtime-dir> (and, for libpcre3 only when absent on the host, the system
-# library directory) and writes:
+# selected by the requested lanes (comma-separated, when non-empty) from the
+# verified Core contract into <runtime-dir> (and, for libpcre3 only when
+# absent on the host, the system library directory) and writes:
 #   <diag-dir>/runtime-bootstrap.json  (structured summary, always written)
 #   <runtime-dir>/runtime-env.sh       (shell 'export NAME=value' lines for
 #                                       the caller to source; process-local)
@@ -172,6 +206,7 @@ runtime_bootstrap() {
         detail: $detail,
         contractSha256: $contract_sha256,
         lane: (if $lane == "" then null else $lane end),
+        lanes: ($lane | split(",") | map(select(length > 0))),
         provisionedCount: $provisioned,
         componentCount: $total,
         runtimeDir: $env_file,
@@ -214,7 +249,12 @@ runtime_bootstrap() {
     jq -cn --arg name "$name" --arg req "$requirement" \
       '{name:$name, requirement:$req, action:"skipped", reason:"conditional lane not selected by adapter"}' \
       >> "$items_tmp"
-  done < <(jq -c --arg lane "$lane" '.components[] | select(.requirement == "CONDITIONAL" and (($lane == "") or (((.requiredFor // []) | index($lane)) == null)))' "$contract_file")
+  done < <(jq -c --arg lanes_csv "$lane" '
+    ($lanes_csv | split(",") | map(select(length > 0))) as $lanes |
+    .components[] | select(.requirement == "CONDITIONAL" and
+      (($lanes | length) == 0 or
+       (((.requiredFor // []) | map(select(. as $r | ($lanes | index($r)) != null)) | length) == 0)))
+  ' "$contract_file")
 
   # Walk REQUIRED components and the CONDITIONAL components selected by the
   # requested lane (NOT_REQUIRED is never touched).
@@ -642,6 +682,95 @@ runtime_bootstrap() {
           >> "$items_tmp"
         provisioned_count=$((provisioned_count + 1))
         ;;
+      nim)
+        local nim_url nim_asset nim_extract nim_bin nim_bin_dir nim_measured nim_actual
+        if [ "$version_match" != "output-contains" ] || [ -z "$expected_version" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim has unsupported versionMatch or empty expected version"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim has unsupported versionMatch"
+          continue
+        fi
+        if [ -z "$asset_digest" ] || [ -z "$asset_raw" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim contract lacks a pinned sha256 asset"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim contract lacks a pinned sha256 asset"
+          continue
+        fi
+        if ! asset_name="$(runtime_contract_asset_name "$asset_raw")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim asset name is not a safe file name"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim asset name is not safe"
+          continue
+        fi
+        if ! nim_url="$(runtime_contract_asset_url "$source" "$asset_name")"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim officialSource is not a recognizable release asset URL"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim officialSource is not usable"
+          continue
+        fi
+        nim_asset="$runtime_dir/$asset_name"
+        if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -o "$nim_asset" "$nim_url"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim pinned asset download failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim pinned asset download failed"
+          continue
+        fi
+        nim_actual="$(sha256sum "$nim_asset" | awk '{print $1}')"
+        if [ "$nim_actual" != "$asset_digest" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$asset_digest" --arg got "$nim_actual" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("nim sha256 mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim sha256 mismatch"
+          continue
+        fi
+        nim_extract="$runtime_dir/nim-extract"
+        rm -rf "$nim_extract"
+        mkdir -p "$nim_extract"
+        if ! tar -xJf "$nim_asset" -C "$nim_extract"; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim archive extraction failed"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim archive extraction failed"
+          continue
+        fi
+        nim_bin="$(find "$nim_extract" -type f -path '*/bin/nim' -print -quit)"
+        if [ -z "$nim_bin" ] || [ ! -f "$nim_bin" ]; then
+          jq -cn --arg name "$name" --arg req "$requirement" \
+            '{name:$name, requirement:$req, action:"blocked", reason:"nim binary not found in extracted archive"}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim binary not found in archive"
+          continue
+        fi
+        chmod 0755 "$nim_bin"
+        nim_bin_dir="$(dirname "$nim_bin")"
+        nim_measured="$(PATH="$nim_bin_dir:$PATH" "$nim_bin" --version 2>&1 | head -n 1 | tr -d '\r' || true)"
+        if ! grep -qF "$expected_version" <<< "$nim_measured"; then
+          jq -cn --arg name "$name" --arg req "$requirement" --arg expected "$expected_version" --arg got "$nim_measured" \
+            '{name:$name, requirement:$req, action:"blocked", reason:("nim version mismatch: expected " + $expected + " got " + $got)}' \
+            >> "$items_tmp"
+          status="blocked"
+          detail="${detail:+$detail; }nim version mismatch"
+          continue
+        fi
+        printf 'export PATH=%q:"$PATH"\n' "$nim_bin_dir" >> "$env_file"
+        jq -cn --arg name "$name" --arg req "$requirement" --arg source_url "$nim_url" --arg path "$nim_bin" --arg version "$nim_measured" \
+          '{name:$name, requirement:$req, action:"provisioned", reason:("pinned nim extracted and verified (" + $version + "); PATH updated"), source:$source_url, path:$path, version:$version}' \
+          >> "$items_tmp"
+        provisioned_count=$((provisioned_count + 1))
+        ;;
       lean)
         local elan_tag elan_url elan_asset elan_install elan_home elan_init elan_version_output
         if [ "$version_match" != "output-contains" ] || [ -z "$expected_version" ]; then
@@ -747,7 +876,13 @@ runtime_bootstrap() {
         detail="${detail:+$detail; }$name has no provisioning recipe"
         ;;
     esac
-  done < <(jq -c --arg lane "$lane" '.components[] | select(.requirement == "REQUIRED" or (.requirement == "CONDITIONAL" and $lane != "" and (((.requiredFor // []) | index($lane)) != null)))' "$contract_file")
+  done < <(jq -c --arg lanes_csv "$lane" '
+    ($lanes_csv | split(",") | map(select(length > 0))) as $lanes |
+    .components[] | select(.requirement == "REQUIRED" or
+      (.requirement == "CONDITIONAL" and
+       (($lanes | length) > 0 and
+        (((.requiredFor // []) | map(select(. as $r | ($lanes | index($r)) != null)) | length) > 0))))
+  ' "$contract_file")
 
   components_json="$(jq -s '.' "$items_tmp")"
   rm -f "$items_tmp"
