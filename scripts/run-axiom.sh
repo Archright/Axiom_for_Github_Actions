@@ -599,7 +599,8 @@ if [ "$CONTRACT_MODE" = "ci-result" ] \
   set -e
   if [ "$CI_REPORT_EXIT" -le 1 ] \
     && ci_result_validate "$DIAG_DIR/ci-result.json" "$AXIOM_VERSION" "$AX_SHA" \
-         "$SUBJECT_REPOSITORY" "$SUBJECT_COMMIT" "execution-bound"; then
+         "$SUBJECT_REPOSITORY" "$SUBJECT_COMMIT" "execution-bound" \
+         2> "$DIAG_DIR/ci-result-validation.err"; then
     CORE_VERDICT="$(ci_result_verdict "$DIAG_DIR/ci-result.json" || true)"
     CONTRACT_OK="true"
     if [ -z "$CORE_VERDICT" ]; then
@@ -631,7 +632,8 @@ if [ "$CONTRACT_MODE" = "ci-result" ] \
   else
     rm -f "$DIAG_DIR/ci-result.json"
     CI_RESULT_PATH=""
-    echo "::error::ax report --ci-result failed (exit $CI_REPORT_EXIT) or returned a non-contract document" >&2
+    VALIDATION_REASON="$(cat "$DIAG_DIR/ci-result-validation.err" 2>/dev/null || true)"
+    echo "::error::ax report --ci-result failed (exit $CI_REPORT_EXIT) or returned a non-contract document${VALIDATION_REASON:+: $VALIDATION_REASON}" >&2
     ACCOUNTING_BROKEN="true"
     VERDICT="UNKNOWN"
   fi
