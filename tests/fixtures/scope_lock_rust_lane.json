@@ -1,0 +1,20 @@
+{
+  "schema_version": 3,
+  "kernel_total": 0,
+  "kernel_symbols": [],
+  "vksTotal": 0,
+  "kernel_exempt_symbols": [],
+  "rust_targets": [
+    {
+      "commit": "c24d042c4cf7321098cb6817da19b2b518104985",
+      "module": "src/lib.rs",
+      "symbol": "subset_crate::checked_add_u8",
+      "signatureHash": "51cc668c47247e96be927c2dd35899223a48af2cb4347704e3087119162e2c70",
+      "specRef": "axiom.specs.json#subset_crate::checked_add_u8",
+      "conditions": ["0 <= a", "a < 256", "0 <= b", "b < 256", "a + b < 256"]
+    }
+  ],
+  "vksRust": 1,
+  "last_updated": "runtime-auto",
+  "updated_by": "ax scope lock"
+}

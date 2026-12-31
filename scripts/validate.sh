@@ -11,6 +11,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 bash -n scripts/run-axiom.sh
 bash -n scripts/lib/exit_projection.sh
+bash -n scripts/lib/ci_authority.sh
 bash -n scripts/lib/ci_contract.sh
 bash -n scripts/lib/ci_diagnostics.sh
 bash -n scripts/lib/ci_capsule.sh
@@ -20,6 +21,7 @@ bash -n scripts/lib/ci_replay.sh
 bash -n scripts/lib/ci_replay_closure.sh
 bash -n tests/test_exit_projection.sh
 bash -n tests/test_ci_diagnostics.sh
+bash -n tests/test_ci_authority.sh
 bash -n tests/test_ci_contract.sh
 bash -n tests/test_ci_capsule.sh
 bash -n tests/test_ci_bundle.sh
@@ -35,6 +37,7 @@ if grep -n '"expression": "true"' .github/workflows/*.yml; then
 fi
 bash tests/test_exit_projection.sh
 bash tests/test_ci_diagnostics.sh
+bash tests/test_ci_authority.sh
 bash tests/test_ci_contract.sh
 bash tests/test_ci_capsule.sh
 bash tests/test_ci_bundle.sh
@@ -44,11 +47,13 @@ bash tests/test_ci_replay_closure.sh
 
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -x -S warning \
-    scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
+    scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_authority.sh \
+    scripts/lib/ci_contract.sh \
     scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
     scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
     scripts/lib/ci_replay.sh scripts/lib/ci_replay_closure.sh \
     tests/test_exit_projection.sh \
+    tests/test_ci_authority.sh \
     tests/test_ci_diagnostics.sh tests/test_ci_contract.sh \
     tests/test_ci_capsule.sh tests/test_ci_bundle.sh \
     tests/test_ci_runtime.sh tests/test_ci_replay.sh \

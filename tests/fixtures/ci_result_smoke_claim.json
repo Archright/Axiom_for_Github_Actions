@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.10.1",
+    "binarySha256": "de9c497788c0107c0cc9deddcc0d6519319bf69864b7aee97df8e5e0e5caeb88"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "03aae9720b02cb0cdd9ccd39bcda3e8d6fafccb150e47f90e02b1a432a684517"
+  },
+  "subject": {
+    "repository": "Archright/Axiom_for_Github_Actions",
+    "commit": "99a13488394bb70c15abf5948face6758f3bb624",
+    "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78",
+    "declared": {
+      "repository": "Archright/Axiom_for_Github_Actions",
+      "commit": "99a13488394bb70c15abf5948face6758f3bb624"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "99a13488394bb70c15abf5948face6758f3bb624"
+      },
+      "measured": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "99a13488394bb70c15abf5948face6758f3bb624",
+        "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "7aa588da6a803313bc29cd7fa407ca9812e305bbf39609802958d33e26d97e30",
+      "agent": {
+        "id": "axiom-ci-smoke",
+        "version": "0.1.0"
+      },
+      "declaredSubject": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "99a13488394bb70c15abf5948face6758f3bb624"
+      },
+      "target": "smoke::smoke",
+      "propositionCount": 1,
+      "propositions": [
+        {
+          "id": "smoke-1",
+          "form": "claim",
+          "target": "smoke::smoke",
+          "logic": "axiom-ir-v1"
+        }
+      ],
+      "overlaySpecRelPaths": []
+    }
+  },
+  "runOutcome": {
+    "verdict": "INCONCLUSIVE",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": true,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "78803542edc5ca41604334e12c24f02407cdca8a87e2a2552a1f1ce9ffd9c1b8",
+    "executionConfigDigest": "d6135fc6ded16509b73b27be8a2b0803b994e48e005da14eee14269e291d7d76",
+    "toolchainIdentity": "nim-2.2.10|lean-4.33.0|z3-4.13.3|int64bit|linux-amd64|div=lean-floor/nim-trunc/coincident-nonneg-domain|rem=lean-emod/nim-mod/coincident-nonneg-dividend-domain|modelprofile=d2c44f569ef61e349a915582c4237b1b747df4d30a4701712178655bdd5bc44e/no-overflow-obligations/coincident-checked-wrap-domain",
+    "executionEpoch": "391273964a0b731e006bc4ae8cc40f3022c271618c823a8a80c1390a90991e48",
+    "verifierBuildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "99a13488394bb70c15abf5948face6758f3bb624",
+      "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78"
+    }
+  },
+  "exit": {
+    "axis": "UNRESOLVED",
+    "exitCode": 1
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "smoke-1",
+        "capability": {
+          "status": "INCAPABLE",
+          "reason": "CLAIM_LANE_NOT_EQUIPPED"
+        },
+        "verification": {
+          "attempted": false,
+          "verdict": null
+        }
+      }
+    ]
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "7aa588da6a803313bc29cd7fa407ca9812e305bbf39609802958d33e26d97e30",
+    "agent": {
+      "id": "axiom-ci-smoke",
+      "version": "0.1.0"
+    },
+    "declaredSubject": {
+      "repository": "Archright/Axiom_for_Github_Actions",
+      "commit": "99a13488394bb70c15abf5948face6758f3bb624"
+    },
+    "target": "smoke::smoke",
+    "propositionCount": 1,
+    "propositions": [
+      {
+        "id": "smoke-1",
+        "form": "claim",
+        "target": "smoke::smoke",
+        "logic": "axiom-ir-v1"
+      }
+    ],
+    "overlaySpecRelPaths": []
+  }
+}

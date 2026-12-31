@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "iftech/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+  },
+  "agent": {
+    "id": "axiom-ci-real-subject",
+    "version": "0.1.0"
+  },
+  "propositions": [
+    {
+      "id": "tw-1",
+      "specId": "SPEC-LIBP2P-TICKET-WAIT",
+      "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+      "source_location": {
+        "file": "libp2p/protocols/kademlia/protobuf.nim",
+        "line": 186
+      },
+      "explanation": "ticket wait signing input preserves semantic wait values"
+    }
+  ]
+}

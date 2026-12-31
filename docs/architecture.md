@@ -237,6 +237,15 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
 - **`scripts/lib/exit_projection.sh`** — pure, testable projection of exit code
   0/1/2/3/4 to `PASS`/`VERIFICATION_FAILURE`/`INTERNAL_ERROR`/`INVALID_INPUT`/
   `NOT_CURRENT`/`UNKNOWN`, and the in-contract state-accounting check.
+- **`scripts/lib/ci_authority.sh`** — verification-authority projection and
+  fail-closed binding (issue #29): selects `scope-lock` for the Rust lane with a
+  workspace scope lock and `propositions` for other lanes, projects the
+  `axiom.github.verdict-authority.v1` record verbatim from Core's display
+  rollup, validates the binding after `diagnostic.json` is written (rejecting
+  `MALFORMED_CLAIM_IR`/`CAPABLE`/attempted propositions under scope-lock,
+  unattempted/INCAPABLE propositions under a proposition-driven `PASS`, digest
+  or target mismatches, overlays, and non-verified `PASS` units), and renders
+  the authority rows in the job summary.
 - **`scripts/lib/ci_contract.sh`** — validation of Core's `axiom.ci-result.v1`
   and `axiom.runtime-preflight.v1` documents against the release binary,
   checkout identity, and binding mode; `ci_result_verdict` prints Core's
@@ -300,9 +309,11 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
   failure is an error, never a silent skip or "latest".
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   provision runtime from verified contract → preflight/run → consume CI result
-  or project exit → render optional diagnostics → optional capsule follow-up →
-  optional bundle follow-up → persist.
-- **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
+  or project exit → project and bind verification authority → render optional
+  diagnostics → optional capsule follow-up → optional bundle follow-up →
+  persist.
+- **`tests/test_exit_projection.sh`**, **`tests/test_ci_authority.sh`**,
+  **`tests/test_ci_diagnostics.sh`**,
   **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`**,
   **`tests/test_ci_bundle.sh`**, **`tests/test_ci_runtime.sh`**,
   **`tests/test_ci_replay.sh`**, **`tests/test_ci_replay_closure.sh`** — unit

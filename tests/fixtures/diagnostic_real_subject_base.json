@@ -1,0 +1,251 @@
+{
+  "schemaVersion": "axiom.github.diagnostic.v1",
+  "axiomRelease": {
+    "tag": "v0.10.1",
+    "tarball": "axiom-bundle-v0.10.1-linux-x86_64.tar.gz",
+    "tarballSha256": "8d1e2a590e37f502502c771a97da464736084478766f1b56b3b4a4083bc23d2c",
+    "manifestSha256": "838ecf6c7f013e89cdd0c62edbd867e26dfa3eff784346f6266c2298d14942ea",
+    "axSha256": "de9c497788c0107c0cc9deddcc0d6519319bf69864b7aee97df8e5e0e5caeb88",
+    "sourceCommit": "f47218c3e7749cd83b67dbb4ec5bc9e23964b33e",
+    "runtimeContractSha256": "e64a08a30101d1b7f644c0f5f615dd57b97ae7a5158db3061e92ad6e050f5f8a",
+    "evidenceVerifierSha256": "9624101b1822785b2517b435fac7b40cdb39d75afde544aebc6362276b8ba5cc",
+    "verifierBuildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff"
+  },
+  "subject": {
+    "repository": "iftech/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+    "bindingMode": "execution-bound"
+  },
+  "proposals": {
+    "path": ".axiom-ci/real-proposals.json",
+    "sha256": "da3af6ae4574b3dabcbe8d8f491ea681ae8dbce1cd778dc09f77e08318780edd"
+  },
+  "runtimeLane": null,
+  "runtimePreflightLanes": [
+    "counterexample-replay"
+  ],
+  "scopeLock": {
+    "source": "bundle",
+    "sha256": "1c0a6de1a36e785fc6342cdf1ef85d986b9179fb028b6658040ed6c3b3eecece"
+  },
+  "result": {
+    "exitCode": 1,
+    "verdict": "FAIL",
+    "contractMode": "ci-result",
+    "canonicalCiResultValid": true
+  },
+  "statePersisted": true,
+  "runtimeBootstrap": {
+    "schemaVersion": "axiom.github.runtime-bootstrap.v1",
+    "status": "ok",
+    "detail": "",
+    "contractSha256": "e64a08a30101d1b7f644c0f5f615dd57b97ae7a5158db3061e92ad6e050f5f8a",
+    "lane": "counterexample-replay",
+    "lanes": [
+      "counterexample-replay"
+    ],
+    "provisionedCount": 4,
+    "componentCount": 8,
+    "runtimeDir": "/home/runner/work/_temp/axiom-integration/runtime/runtime-env.sh",
+    "components": [
+      {
+        "name": "lean",
+        "requirement": "CONDITIONAL",
+        "action": "skipped",
+        "reason": "conditional lane not selected by adapter"
+      },
+      {
+        "name": "charon",
+        "requirement": "CONDITIONAL",
+        "action": "skipped",
+        "reason": "conditional lane not selected by adapter"
+      },
+      {
+        "name": "rustup",
+        "requirement": "CONDITIONAL",
+        "action": "skipped",
+        "reason": "conditional lane not selected by adapter"
+      },
+      {
+        "name": "z3",
+        "requirement": "REQUIRED",
+        "action": "provisioned",
+        "reason": "pinned z3 extracted; AXIOM_Z3_PATH exported",
+        "source": "https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/z3-extract/z3-4.13.3-x64-glibc-2.35/bin/z3"
+      },
+      {
+        "name": "git",
+        "requirement": "REQUIRED",
+        "action": "present",
+        "reason": "git found on PATH"
+      },
+      {
+        "name": "libpcre3",
+        "requirement": "REQUIRED",
+        "action": "provisioned",
+        "reason": "pinned libpcre3 materialized into /usr/lib/x86_64-linux-gnu and ldconfig refreshed",
+        "source": "https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb"
+      },
+      {
+        "name": "nim",
+        "requirement": "CONDITIONAL",
+        "action": "provisioned",
+        "reason": "pinned nim extracted and verified (Nim Compiler Version 2.2.10 [Linux: amd64]); PATH updated",
+        "source": "https://github.com/nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/nim-extract/nim-2.2.10/bin/nim",
+        "version": "Nim Compiler Version 2.2.10 [Linux: amd64]"
+      }
+    ]
+  },
+  "replay": {
+    "schemaVersion": "axiom.github.replay-prerequisites.v1",
+    "required": true,
+    "specIds": [
+      "SPEC-LIBP2P-TICKET-WAIT"
+    ],
+    "lanes": [
+      "counterexample-replay"
+    ],
+    "toolchain": {
+      "component": "nim",
+      "requirement": "CONDITIONAL",
+      "expectedVersion": "2.2.10",
+      "status": "OK",
+      "checked": true,
+      "ok": true,
+      "observed": "Nim Compiler Version 2.2.10 [Linux: amd64]"
+    },
+    "dependencyRoots": {
+      "envVar": "AXIOM_REPLAY_DEP_PATHS",
+      "source": "override",
+      "status": "ok",
+      "detail": "AXIOM_REPLAY_DEP_PATHS override entries are existing directories",
+      "entries": [
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-serialization",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-faststreams",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-stew",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-results",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-chronicles",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-chronos",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nimcrypto",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-bearssl",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-boringssl",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-protobuf-serialization",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-secp256k1",
+        "/home/runner/work/_temp/axiom-real-subject-replay-deps/nim-json-serialization"
+      ]
+    }
+  },
+  "diagnostics": {
+    "present": true,
+    "valid": true,
+    "totalCount": 1,
+    "itemsCount": 1,
+    "annotationCount": 1,
+    "omittedCount": 0,
+    "emittedBySeverity": {
+      "error": 1,
+      "warning": 0,
+      "notice": 0
+    },
+    "omittedBySeverity": {
+      "error": 0,
+      "warning": 0,
+      "notice": 0
+    }
+  },
+  "capsule": {
+    "optIn": true,
+    "supported": true,
+    "attempted": true,
+    "status": "produced",
+    "capsulePath": "capsule",
+    "export": {
+      "present": true,
+      "valid": true,
+      "exitCode": 0,
+      "verdict": "PASS",
+      "detail": ""
+    },
+    "verify": {
+      "present": true,
+      "valid": true,
+      "exitCode": 0,
+      "verdict": "PASS",
+      "detail": "",
+      "capsuleIntegrity": "PASS",
+      "claimStatus": "UNKNOWN",
+      "assessmentCompleteness": "COMPLETE",
+      "claimAssessments": [
+        {
+          "kind": "replay_observation",
+          "proposition": {
+            "digest": "sha256:43d66a174272f43941257462122b1a495b0ea94ddac79d08d18c7b3ba3ae7643"
+          },
+          "modelBinding": {
+            "modelBindingDigest": "sha256:2093b908aedd53ca8d48301b6f8fa1bc96076c6cc95b92d672bfb6cd0867ff19"
+          },
+          "axes": {
+            "reproducibility": {
+              "status": "PASS",
+              "evidence": [
+                "fresh-runs-equal"
+              ]
+            },
+            "provenanceAuthenticity": {
+              "status": "UNKNOWN",
+              "evidence": [
+                "anchor-missing"
+              ]
+            }
+          },
+          "status": "UNKNOWN"
+        }
+      ],
+      "provenanceAnchorStatus": "UNKNOWN"
+    }
+  },
+  "bundle": {
+    "optIn": true,
+    "supported": true,
+    "attempted": true,
+    "status": "not-produced",
+    "bundlePath": "",
+    "verifier": {
+      "sha256": "9624101b1822785b2517b435fac7b40cdb39d75afde544aebc6362276b8ba5cc",
+      "buildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff"
+    },
+    "canonicalExport": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null,
+      "certificateSetDigest": null,
+      "certificateCount": null
+    },
+    "canonicalExportVerification": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null
+    },
+    "export": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "detail": "no sealed canonicalEvidence rows in the proof state"
+    },
+    "verify": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "evidenceDigest": null,
+      "provenanceDigest": null,
+      "bundleDigest": null,
+      "certCount": null,
+      "requiredLegs": null,
+      "legs": null
+    }
+  }
+}

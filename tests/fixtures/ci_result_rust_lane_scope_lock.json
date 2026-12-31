@@ -1,0 +1,155 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.10.1",
+    "binarySha256": "de9c497788c0107c0cc9deddcc0d6519319bf69864b7aee97df8e5e0e5caeb88"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "0f51a5a5f27bf032e22163f78f8850e7bed3f15c4816539faf36ce03e4f557bc"
+  },
+  "subject": {
+    "repository": "Archright/Axiom_for_Github_Actions",
+    "commit": "c24d042c4cf7321098cb6817da19b2b518104985",
+    "tree": "a06ffb8a70efadbc179c0e5a4bb8dab690e137ab",
+    "declared": {
+      "repository": "Archright/Axiom_for_Github_Actions",
+      "commit": "c24d042c4cf7321098cb6817da19b2b518104985"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "c24d042c4cf7321098cb6817da19b2b518104985"
+      },
+      "measured": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "c24d042c4cf7321098cb6817da19b2b518104985",
+        "tree": "a06ffb8a70efadbc179c0e5a4bb8dab690e137ab"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "ec3539f05d0955ed5527c1e1517d09758e3d72aad143fd742c1c63e3f264f2b1",
+      "agent": {
+        "id": "axiom-ci-rust-lane",
+        "version": "0.1.0"
+      },
+      "declaredSubject": {
+        "repository": "Archright/Axiom_for_Github_Actions",
+        "commit": "c24d042c4cf7321098cb6817da19b2b518104985"
+      },
+      "target": "subset_crate::checked_add_u8",
+      "propositionCount": 1,
+      "propositions": [
+        {
+          "id": "rust-lane-1",
+          "form": "claim",
+          "target": "subset_crate::checked_add_u8",
+          "logic": "axiom-ir-v1"
+        }
+      ],
+      "overlaySpecRelPaths": []
+    }
+  },
+  "runOutcome": {
+    "verdict": "PASS",
+    "basis": "PROVEN",
+    "gateVerdict": "PASS",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": true,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "b0b5bb69fc99083d0a1803459b687db28fbfe2bf9a73b8a4ad9770cb7ef022f8",
+    "executionConfigDigest": "ef388b6cae69f962cdd200ba398c986355b578303a48a3e5db43e35366b84266",
+    "toolchainIdentity": "nim-2.2.10|lean-4.33.0|z3-4.13.3|int64bit|linux-amd64|div=lean-floor/nim-trunc/coincident-nonneg-domain|rem=lean-emod/nim-mod/coincident-nonneg-dividend-domain|modelprofile=d2c44f569ef61e349a915582c4237b1b747df4d30a4701712178655bdd5bc44e/no-overflow-obligations/coincident-checked-wrap-domain",
+    "executionEpoch": "5c8f65496520e85c198eef5cc7268587fe2f542b4c3938129075bad4ef837814",
+    "verifierBuildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "c24d042c4cf7321098cb6817da19b2b518104985",
+      "tree": "a06ffb8a70efadbc179c0e5a4bb8dab690e137ab"
+    }
+  },
+  "exit": {
+    "axis": "CONTINUE",
+    "exitCode": 0
+  },
+  "display": {
+    "schemaVersion": "rust-lane-display-v1",
+    "subjectLane": "rust",
+    "units": [
+      {
+        "targetSymbol": "subset_crate::checked_add_u8",
+        "status": "verified",
+        "reason": "",
+        "irHash": "8fd2dae5215d11192e40e753a5e917bc4c8504abfedf2328f98fa409f218fc87",
+        "certPath": "/home/runner/work/_temp/axiom-integration/state/build/certificates/8fd2dae5215d11192e40e753a5e917bc4c8504abfedf2328f98fa409f218fc87.json"
+      }
+    ],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "rust-lane-1",
+        "capability": {
+          "status": "INCAPABLE",
+          "reason": "CLAIM_LANE_NOT_EQUIPPED"
+        },
+        "verification": {
+          "attempted": false,
+          "verdict": null
+        }
+      }
+    ]
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "ec3539f05d0955ed5527c1e1517d09758e3d72aad143fd742c1c63e3f264f2b1",
+    "agent": {
+      "id": "axiom-ci-rust-lane",
+      "version": "0.1.0"
+    },
+    "declaredSubject": {
+      "repository": "Archright/Axiom_for_Github_Actions",
+      "commit": "c24d042c4cf7321098cb6817da19b2b518104985"
+    },
+    "target": "subset_crate::checked_add_u8",
+    "propositionCount": 1,
+    "propositions": [
+      {
+        "id": "rust-lane-1",
+        "form": "claim",
+        "target": "subset_crate::checked_add_u8",
+        "logic": "axiom-ir-v1"
+      }
+    ],
+    "overlaySpecRelPaths": []
+  },
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "subset_crate::checked_add_u8",
+        "code": "unit.verified",
+        "severity": "info",
+        "message": "Axiom unit subset_crate::checked_add_u8: verified under canonical PASS (run verdict PASS; claimOutcome=, rowStatus=, machineEstablished=false)",
+        "location": null
+      }
+    ]
+  }
+}
