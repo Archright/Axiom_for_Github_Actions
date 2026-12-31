@@ -363,6 +363,46 @@ contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3, `git`,
 `libpcre3`; plus `charon`, `rustup`, `lean` for `rust-lane`) before
 `ax prove` runs (see `docs/integration-contract.md` §4–§5).
 
+### Verified end-to-end on v0.10.1 (GitHub-hosted `ubuntu-24.04`)
+
+- **Positive Rust-lane run**: https://github.com/Archright/axiom-rust-customer-fixture/actions/runs/52880736678
+  (customer fixture `Archright/axiom-rust-customer-fixture`, pinned Action, `axiom-release-tag: v0.10.1`,
+  `runtime-lane: rust-lane`, `scope-lock-path: data/verification_scope.lock`, execution-bound).
+  - `runtimeBootstrap`: `status=ok`, `lane=rust-lane`, provisioned `z3` 4.13.3, `libpcre3`,
+    `lean` 4.33.0, `charon` 0.1.281 (`798016509139eb51f0d764645f76d068d34ba5f6`), `rustup`
+    toolchain `nightly-2026-09-17`; `runtime-preflight.json` READY (`lanes=["rust-lane"]`,
+    `blockers=[]`).
+  - `ax prove` exit `0`, `done: verified=1/1 failed=0 unknown=0 error=0`; VERIFIED certificate
+    `8fd2dae5215d11192e40e753a5e917bc4c8504abfedf2328f98fa409f218fc87.json` (path recorded in
+    `ax_prove.log`, copied into the diagnostic artifact).
+  - canonical `axiom.ci-result.v1`: `runOutcome.verdict=PASS`, `basis=PROVEN`,
+    `gateVerdict=PASS`, `exit.axis=CONTINUE`, `exit.exitCode=0`,
+    `subjectStatus.matchesCurrent=true`, `bindingMode=execution-bound`, `claimRelation=exact`;
+    Action `ci_result_validate` PASS.
+  - negative controls in the same run: nonexistent target → exit `3` (`INVALID_INPUT`), no proof
+    state, 0 certificates; undeclared target → exit `1`, `unknown`, 0 certificates; unsupported
+    syntax (`f64` arithmetic outside the closed subset) → exit `1`, `unknown` reason contains
+    `out-of-subset grammar`, 0 certificates.
+- **Preflight negative controls on a fresh runner** (no provisioning):
+  https://github.com/Archright/axiom-rust-customer-fixture/actions/runs/52880736584
+  - official v0.10.1 bundle attestation (`gh attestation verify`) and `SHA256SUMS` verified;
+  - missing `charon`/`rustup`/`lean` → `ax version --preflight --lane rust-lane --json` exit `3`,
+    `NOT_READY`, those components `BLOCKED`;
+  - charon identity mismatch (`0.1.281 (cde1085a...)`) → exit `3`, `NOT_READY`, `charon` `BLOCKED`
+    with the observed mismatch line;
+  - pinned charon version without sibling `charon-driver` → exit `3`, `NOT_READY`, `charon`
+    `BLOCKED`.
+- **Official release**: https://github.com/Archright/Axiom/releases/tag/v0.10.1 — immutable,
+  author `axiom-release-authority[bot]`, tag commit
+  `f47218c3e7749cd83b67dbb4ec5bc9e23964b33e`, `runtimeContractSha256=e64a08a3...`,
+  `evidenceVerifierSha256=9624101b...`, attestation verified against `release-ship.yml` on
+  `refs/heads/main`.
+- **Action CI on v0.10.1**: post-merge CI run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/52882395665 (Static
+  validation, Smoke run, Real public SHA-1 subject verification, Rust lane pinned Axiom release)
+  and Pinned Consumer run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/52882395628 — green.
+
 ## What this Action does not do
 
 - It does **not** implement a GitHub App, a SaaS service, a dashboard, or a server. It
