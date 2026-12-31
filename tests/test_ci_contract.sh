@@ -122,6 +122,19 @@ jq '.runOutcome.basis = "TELEMETRY"' "$PASS_JSON" > "$TMP/bad_basis.json"
 expect_fail "rejects unknown runOutcome.basis" \
   ci_result_validate "$TMP/bad_basis.json" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
 
+# v0.10.2+ (#1754/#1759): a proof-level FAIL whose failing unit has
+# replay-confirmed disproof evidence carries basis=DISPROVED. It is part of
+# Core's closed basis vocabulary (axiom.ci-result.v1 schema) and must be
+# accepted; the same document with basis=NONE remains accepted.
+jq '.runOutcome.verdict = "FAIL"
+    | .runOutcome.basis = "DISPROVED"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "BLOCK"
+    | .exit.exitCode = 1' "$PASS_JSON" > "$TMP/disproved_basis.json"
+expect_pass "accepts DISPROVED runOutcome.basis for a proof-level FAIL" \
+  ci_result_validate "$TMP/disproved_basis.json" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
+
 # Static binding document accepted only in static mode
 jq '
   .subject.repository = null |

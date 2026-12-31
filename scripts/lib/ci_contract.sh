@@ -43,7 +43,8 @@ ci_result_validate() {
       (.runOutcome.verdict == "PASS" or .runOutcome.verdict == "FAIL" or
        .runOutcome.verdict == "BLOCKED" or .runOutcome.verdict == "INCONCLUSIVE") and
       (.runOutcome.basis == "PROVEN" or .runOutcome.basis == "REUSED" or
-       .runOutcome.basis == "NO_OBLIGATION" or .runOutcome.basis == "NONE") and
+       .runOutcome.basis == "NO_OBLIGATION" or .runOutcome.basis == "DISPROVED" or
+       .runOutcome.basis == "NONE") and
       (.runOutcome.gateVerdict == "PASS" or .runOutcome.gateVerdict == "FAIL") and
       ((.runOutcome.verdict == "PASS") == (.runOutcome.gateVerdict == "PASS")) and
       (.runOutcome.planComplete | type == "boolean") and
