@@ -25,6 +25,12 @@ bash -n tests/test_ci_bundle.sh
 bash -n tests/test_ci_runtime.sh
 bash -n tests/test_ci_replay.sh
 bash -n scripts/validate.sh
+# Published claim-form fixture examples must stay canonical IRExpr: bare
+# "true" is not in the closed IRExpr grammar (it classifies MALFORMED_CLAIM_IR).
+if grep -n '"expression": "true"' .github/workflows/*.yml; then
+  echo "non-canonical claim-form fixture: use e.g. BIN(boEq,V(n:BV64),L(5))" >&2
+  exit 1
+fi
 bash tests/test_exit_projection.sh
 bash tests/test_ci_diagnostics.sh
 bash tests/test_ci_contract.sh

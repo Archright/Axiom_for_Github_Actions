@@ -136,7 +136,7 @@ jobs:
                       "id": "smoke-1",
                       "target": "smoke::smoke",
                       "logic": "axiom-ir-v1",
-                      "expression": "true",
+                      "expression": "BIN(boEq,V(n:BV64),L(5))",
                   }
               ],
           }
@@ -216,6 +216,9 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # The published canonical claim-form fixture must classify as a
+            # recognized capability fact, never MALFORMED_CLAIM_IR.
+            jq -e '(((.display // .reportJson.display).propositions) // [])[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$REPORT_PATH" >/dev/null
             # P6 optional diagnostics (v0.7.3+): when Core emits the block it
             # must validate structurally and every emitted annotation count must
             # match the diagnostic summary; verdict/exit above remain unchanged.
@@ -647,7 +650,7 @@ jobs:
                       "id": "rust-lane-1",
                       "target": "subset_crate::checked_add_u8",
                       "logic": "axiom-ir-v1",
-                      "expression": "true",
+                      "expression": "BIN(boEq,V(n:BV64),L(5))",
                       "explanation": "rust-lane CI fixture; the scope lock and axiom.specs.json carry the declared spec",
                   }
               ],
@@ -697,6 +700,7 @@ jobs:
             .subject.commit == $commit
           ' "$CI_RESULT_PATH" >/dev/null
           jq -e '[.display.units[] | select(.targetSymbol == "subset_crate::checked_add_u8" and .status == "verified")] | length == 1' "$CI_RESULT_PATH" >/dev/null
+          jq -e '.display.propositions[0].id == "rust-lane-1" and .display.propositions[0].capability.status == "INCAPABLE" and .display.propositions[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$CI_RESULT_PATH" >/dev/null
           jq -e '.runtimeLane == "rust-lane"' "$diag/diagnostic.json" >/dev/null
           jq -e --arg sha "$lock_sha" '.scopeLock.source == "workspace" and .scopeLock.sha256 == $sha' "$diag/diagnostic.json" >/dev/null
           jq -e '.runtimeBootstrap.status == "ok" and .runtimeBootstrap.lane == "rust-lane"' "$diag/diagnostic.json" >/dev/null
