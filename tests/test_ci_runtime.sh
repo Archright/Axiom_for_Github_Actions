@@ -56,6 +56,16 @@ expect_eq "libpcre3 digest read from manifest" \
   "$(runtime_contract_component "$CONTRACT" libpcre3 | jq -r '.sha256[0].digest')" \
   "62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43"
 expect_fail "absent component exits nonzero" runtime_contract_component "$CONTRACT" nope
+expect_eq "nim replay lane derived from contract (minimal lane, no hardcoded name)" \
+  "$(runtime_contract_lane_for_component "$CONTRACT" nim)" "counterexample-replay"
+expect_eq "charon lane derived from contract" \
+  "$(runtime_contract_lane_for_component "$FIXTURES/runtime_contract_rust_lane.json" charon)" "rust-lane"
+expect_eq "lean lane derived from contract (minimal lane avoids replay scope)" \
+  "$(runtime_contract_lane_for_component "$CONTRACT" lean)" "lean-kernel-verify"
+expect_fail "component without requiredFor has no selectable lane" \
+  runtime_contract_lane_for_component "$CONTRACT" jq
+expect_fail "absent component has no selectable lane" \
+  runtime_contract_lane_for_component "$CONTRACT" nope
 
 # --- manifest-driven asset URL derivation (no hardcoded versions) ------------
 expect_eq "z3 tag URL resolves to release download asset" \
@@ -361,6 +371,88 @@ fi
 expect_eq "no-lane charon skipped" "$(jq -r '.components[] | select(.name=="charon") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
 expect_eq "no-lane rustup skipped" "$(jq -r '.components[] | select(.name=="rustup") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
 expect_eq "no-lane lean skipped" "$(jq -r '.components[] | select(.name=="lean") | .action' "$DIAG_NOLANE/runtime-bootstrap.json")" "skipped"
+
+# --- replay lane: nim provisioning (contract-pinned, digest-verified) -------
+# Fake Nim archive: a real .tar.xz containing bin/nim that reports 2.2.10.
+NIM_CURL_DIR="$TMP/nimcurl"
+mkdir -p "$NIM_CURL_DIR" "$TMP/nim-src/nim-2.2.10/bin"
+cat > "$TMP/nim-src/nim-2.2.10/bin/nim" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "--version" ]; then
+  echo "Nim Compiler Version 2.2.10 [Linux: amd64]"
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$TMP/nim-src/nim-2.2.10/bin/nim"
+tar -cJf "$NIM_CURL_DIR/nim-2.2.10-linux_x64.tar.xz" -C "$TMP/nim-src" nim-2.2.10
+cp "$Z3_SRC" "$NIM_CURL_DIR/z3-4.13.3-x64-glibc-2.35.zip"
+cp "$RUST_CURL_DIR"/charon-0.1.281-79801650-linux-x86_64.tar.gz "$NIM_CURL_DIR"/
+cp "$RUST_CURL_DIR"/rustup-init "$NIM_CURL_DIR"/
+cp "$RUST_CURL_DIR"/elan-x86_64-unknown-linux-gnu.tar.gz "$NIM_CURL_DIR"/
+NIM_SHA="$(sha256sum "$NIM_CURL_DIR/nim-2.2.10-linux_x64.tar.xz" | awk '{print $1}')"
+jq --arg d "$Z3_SHA" --arg n "$NIM_SHA" '
+  (.components[] | select(.name=="z3") | .sha256[0].digest) = $d |
+  (.components[] | select(.name=="nim") | .sha256[0].digest) = $n
+' "$TMP/rust_contract_pinned.json" > "$TMP/nim_contract_pinned.json"
+
+DIAG_NIM="$TMP/diag_nim"
+RUNTIME_NIM="$TMP/runtime_nim"
+mkdir -p "$DIAG_NIM" "$RUNTIME_NIM"
+NIM_LOG="$TMP/nim_curl.log"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$NIM_LOG" FAKE_CURL_DIR="$NIM_CURL_DIR" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_NIM" "$TMP/nim_contract_pinned.json" linux-x86_64 "$DIAG_NIM" counterexample-replay >/dev/null 2>&1; then
+  ok "replay-lane bootstrap provisions nim with pinned digest"
+else
+  bad "replay-lane bootstrap provisions nim with pinned digest"
+fi
+expect_eq "replay-lane bootstrap summary status ok" "$(jq -r '.status' "$DIAG_NIM/runtime-bootstrap.json")" "ok"
+expect_eq "replay-lane bootstrap lane recorded" "$(jq -r '.lane' "$DIAG_NIM/runtime-bootstrap.json")" "counterexample-replay"
+expect_eq "replay-lane bootstrap lanes array recorded" "$(jq -c '.lanes' "$DIAG_NIM/runtime-bootstrap.json")" '["counterexample-replay"]'
+expect_eq "nim provisioned for replay lane" "$(jq -r '.components[] | select(.name=="nim") | .action' "$DIAG_NIM/runtime-bootstrap.json")" "provisioned"
+expect_eq "nim download URL derived from manifest" \
+  "$(grep 'nim-2.2.10' "$NIM_LOG" | head -1)" \
+  "https://github.com/nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz"
+expect_eq "charon skipped for replay-only lane" "$(jq -r '.components[] | select(.name=="charon") | .action' "$DIAG_NIM/runtime-bootstrap.json")" "skipped"
+expect_eq "rustup skipped for replay-only lane" "$(jq -r '.components[] | select(.name=="rustup") | .action' "$DIAG_NIM/runtime-bootstrap.json")" "skipped"
+expect_eq "lean skipped for replay-only lane" "$(jq -r '.components[] | select(.name=="lean") | .action' "$DIAG_NIM/runtime-bootstrap.json")" "skipped"
+expect_pass "runtime-env.sh exports nim bin on PATH" grep -q 'nim-extract' "$RUNTIME_NIM/runtime-env.sh"
+if ( set -euo pipefail; . "$RUNTIME_NIM/runtime-env.sh"; grep -q '2.2.10' <<< "$(nim --version)" ); then
+  ok "runtime-env.sh is sourceable and provisioned nim reports 2.2.10"
+else
+  bad "runtime-env.sh is sourceable and provisioned nim reports 2.2.10"
+fi
+
+# Multi-lane invocation (rust-lane + replay lane) selects both component sets.
+DIAG_MULTI="$TMP/diag_multi"
+RUNTIME_MULTI="$TMP/runtime_multi"
+mkdir -p "$DIAG_MULTI" "$RUNTIME_MULTI"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$TMP/multi_curl.log" FAKE_CURL_DIR="$NIM_CURL_DIR" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_MULTI" "$TMP/nim_contract_pinned.json" linux-x86_64 "$DIAG_MULTI" "rust-lane,counterexample-replay" >/dev/null 2>&1; then
+  ok "multi-lane bootstrap (rust-lane,counterexample-replay) succeeds"
+else
+  bad "multi-lane bootstrap (rust-lane,counterexample-replay) succeeds"
+fi
+expect_eq "multi-lane summary lanes recorded" "$(jq -c '.lanes' "$DIAG_MULTI/runtime-bootstrap.json")" '["rust-lane","counterexample-replay"]'
+for c in nim charon rustup lean; do
+  expect_eq "multi-lane provisioned $c" \
+    "$(jq -r --arg c "$c" '.components[] | select(.name==$c) | .action' "$DIAG_MULTI/runtime-bootstrap.json")" "provisioned"
+done
+
+# nim digest mismatch fails closed even when the archive is a valid tarball.
+jq '(.components[] | select(.name=="nim") | .sha256[0].digest) = "0000000000000000000000000000000000000000000000000000000000000000"' \
+  "$TMP/nim_contract_pinned.json" > "$TMP/nim_contract_badsha.json"
+DIAG_NIMBAD="$TMP/diag_nimbad"
+RUNTIME_NIMBAD="$TMP/runtime_nimbad"
+mkdir -p "$DIAG_NIMBAD" "$RUNTIME_NIMBAD"
+if PATH="$FAKE_BIN:$PATH" FAKE_CURL_LOG="$TMP/nimbad_curl.log" FAKE_CURL_DIR="$NIM_CURL_DIR" FAKE_LDPCRE_PRESENT=1 \
+     runtime_bootstrap "$RUNTIME_NIMBAD" "$TMP/nim_contract_badsha.json" linux-x86_64 "$DIAG_NIMBAD" counterexample-replay >/dev/null 2>&1; then
+  bad "nim sha256 mismatch fails closed"
+else
+  ok "nim sha256 mismatch fails closed"
+fi
+expect_eq "nim sha256 mismatch blocks nim" "$(jq -r '.components[] | select(.name=="nim") | .action' "$DIAG_NIMBAD/runtime-bootstrap.json")" "blocked"
+expect_fail "nim sha256 mismatch never exports nim PATH" grep -q 'nim-extract' "$RUNTIME_NIMBAD/runtime-env.sh"
 
 # charon identity mismatch fails closed even when the archive digest matches.
 BAD_CHARON_SRC_DIR="$TMP/charon-bad-src"

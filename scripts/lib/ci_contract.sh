@@ -89,23 +89,25 @@ ci_result_verdict() {
   jq -er '.runOutcome.verdict' "${1:-/dev/null}" 2>/dev/null
 }
 
-# runtime_preflight_validate <file> <axiom-version> <platform-id> [expected-lane]
+# runtime_preflight_validate <file> <axiom-version> <platform-id> [expected-lane[,lane...]]
 # Returns 0 only for a READY axiom.runtime-preflight.v1 document bound to this
-# Core version, runner platform and requested lane (when the adapter requested
-# one). With no lane the document must echo an empty lanes array (the
-# historical REQUIRED-only invocation). With a lane the document must echo
-# exactly that lane, every component selected for it must be checked and OK,
-# and rust-lane additionally requires the charon/rustup/lean records.
+# Core version, runner platform and requested lanes (comma-separated; empty
+# when no lane was requested). With no lane the document must echo an empty
+# lanes array (the historical REQUIRED-only invocation). With lanes the
+# document must echo exactly that ordered lane list, every component selected
+# by any of them must be checked and OK, and rust-lane additionally requires
+# the charon/rustup/lean records.
 runtime_preflight_validate() {
   local file="${1:-}"
   local expected_version="${2:-}"
   local expected_platform="${3:-}"
-  local expected_lane="${4:-}"
+  local expected_lanes="${4:-}"
   [ -f "$file" ] || return 1
   jq -e \
     --arg version "$expected_version" \
     --arg platform "$expected_platform" \
-    --arg lane "$expected_lane" '
+    --arg lanes_csv "$expected_lanes" '
+      ($lanes_csv | split(",") | map(select(length > 0))) as $lanes |
       type == "object" and
       .schemaVersion == "axiom.runtime-preflight.v1" and
       .producer.name == "ax" and
@@ -116,13 +118,16 @@ runtime_preflight_validate() {
       .supportedPlatform == true and
       .status == "READY" and
       .ok == true and
-      (if $lane == "" then
+      (if ($lanes | length) == 0 then
          (.lanes | type == "array" and length == 0)
        else
-         (.lanes == [$lane]) and
-         (.components | map(select(.requirement == "REQUIRED" or (((.requiredFor // []) | index($lane)) != null))) |
-            length > 0 and all(.[]; .checked == true and .ok == true and .status == "OK")) and
-         (if $lane == "rust-lane" then
+         (.lanes == $lanes) and
+         (.components | map(select(. as $c |
+            $c.requirement == "REQUIRED" or
+            ($c.requirement == "CONDITIONAL" and
+             (($c.requiredFor // []) | map(select(. as $r | ($lanes | index($r)) != null)) | length) > 0)
+         )) | length > 0 and all(.[]; .checked == true and .ok == true and .status == "OK")) and
+         (if ($lanes | index("rust-lane")) != null then
             ([.components[] | select(.name == "charon" or .name == "rustup" or .name == "lean")] |
                length == 3 and all(.[]; .checked == true and .ok == true and .status == "OK"))
           else true end)

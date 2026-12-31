@@ -18,8 +18,9 @@ The repository contains:
 - `action.yml` — a Composite Action entry point.
 - `scripts/run-axiom.sh` — the verification/execution wrapper, with pure
   `scripts/lib/exit_projection.sh`, `scripts/lib/ci_contract.sh`,
-  `scripts/lib/ci_diagnostics.sh`, `scripts/lib/ci_capsule.sh`, and
-  `scripts/lib/ci_bundle.sh` libraries and `scripts/validate.sh` local checks.
+  `scripts/lib/ci_diagnostics.sh`, `scripts/lib/ci_capsule.sh`,
+  `scripts/lib/ci_bundle.sh`, `scripts/lib/ci_runtime.sh`, and
+  `scripts/lib/ci_replay.sh` libraries and `scripts/validate.sh` local checks.
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
@@ -68,7 +69,7 @@ full-length commit SHAs).
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
 | `subject-repository` | Optional authoritative subject repository slug (default: `github.repository`). Set when the subject is a different repository than the caller. |
-| `runtime-lane` | Optional Core runtime lane passed to `ax version --preflight --lane <lane>` and used to select the CONDITIONAL components the contract declares for it. Allowed: empty (default) or `rust-lane`. Empty selects `rust-lane` automatically when the subject checkout contains `Cargo.toml` (matching Core's `--project` dispatch); non-Cargo subjects keep the no-lane preflight. |
+| `runtime-lane` | Optional Core runtime lane passed to `ax version --preflight --lane <lane>` and used to select the CONDITIONAL components the contract declares for it. Allowed: empty (default) or `rust-lane`. Empty selects `rust-lane` automatically when the subject checkout contains `Cargo.toml` (matching Core's `--project` dispatch). When a proposal selects a verified-bundle spec that stamps a replay harness, the adapter also selects the contract lane for the `nim` component automatically (contract-derived, no hardcoded spec id) and requires replay dependency roots (`AXIOM_REPLAY_DEP_PATHS` override or populated Nimble store) before prove. |
 | `scope-lock-path` | Optional workspace-relative path to a customer verification scope lock (`data/verification_scope.lock` schema v3). When set, the file is seeded verbatim into the state root at `data/verification_scope.lock` instead of the bundle's topic-neutral lock. Core remains the validator. |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 | `capsule-followup` | Opt-in for the optional Core evidence-capsule follow-up (default `false`). Set to `true` to run `ax cert capsule-export` and, only on export PASS, `ax cert capsule-verify --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
@@ -185,14 +186,19 @@ documents fail-closed:
   consumer recomputation, not the subject; `claimStatus` and
   `provenanceAnchorStatus` stay `UNKNOWN` on the offline path and are never
   promoted.
-- The Action never provisions the replay toolchain (Nim, Lean/Z3, replay
-  dependency roots). The official v0.8.0 bundle does not carry
-  `config/policy/merge_admission.json`, which `capsule-export` requires for
-  `policyScope`, so on the official v0.8.0 bundle export fails closed
-  (`policy file unreadable`) and the honest outcome is `not-produced`. Official
-  v0.8.1+ bundles carry the policy bytes; on a hosted runner without the
-  replay toolchain or a replay-confirmed disproof the honest outcome is still
-  `not-produced` (Core's refusal detail is recorded verbatim).
+- The Action never provisions subject replay dependency roots; callers supply
+  them via `AXIOM_REPLAY_DEP_PATHS` or a populated Nimble store. For
+  replay-stamping specs the adapter provisions the contract-pinned Nim
+  component (2.2.10) during prove preflight, but `capsule-export` still
+  re-executes the replay harness under the caller's environment and fails
+  closed when the roots or a replay-confirmed disproof are absent. The
+  official v0.8.0 bundle does not carry `config/policy/merge_admission.json`,
+  which `capsule-export` requires for `policyScope`, so on the official
+  v0.8.0 bundle export fails closed (`policy file unreadable`) and the honest
+  outcome is `not-produced`. Official v0.8.1+ bundles carry the policy bytes;
+  on a hosted runner without the replay dependency roots or a
+  replay-confirmed disproof the honest outcome is still `not-produced`
+  (Core's refusal detail is recorded verbatim).
 
 ### Evidence Bundle v2 follow-up (P4 B3, v0.9.0+)
 
@@ -346,9 +352,36 @@ the REQUIRED components from Core's own manifest (`officialSource` and pinned
   refusal (`runtime-bootstrap.json` `status=blocked`) and proceeds to Core
   preflight, which fails closed with its own blocker.
 - `git`: presence check only; not provisioned.
-- `CONDITIONAL` components not selected by the requested lane (for example
-  `nim`, and `lean` when its lane is not selected): recorded as `skipped` and
-  never provisioned.
+- `CONDITIONAL` components not selected by the requested lanes (for example
+  `nim` when no replay-stamping spec is selected, or `charon`/`rustup`/`lean`
+  when only the replay lane is selected): recorded as `skipped` and never
+  provisioned.
+
+### Replay-stamping lanes (Nim 2.2.10 + subject dependency roots)
+
+When a lane-form proposition's `specId` resolves to a verified-bundle spec
+document (`config/spec/**/*.json`) that declares a `replay` harness object,
+the adapter selects the Core contract lane that provisions the `nim` component
+(the minimal lane from the component's `requiredFor`; contract-driven, no
+hardcoded spec id) and passes it to runtime bootstrap and Core preflight in
+addition to any explicit/auto `runtime-lane`:
+
+- `nim`: the pinned official archive is downloaded from `officialSource`,
+  SHA-256 checked against the contract, extracted under
+  `$RUNNER_TEMP/axiom-integration/runtime`, and its `bin/` directory prepended
+  to `PATH`; `nim --version` must contain the contract `expectedVersion`
+  (2.2.10). Core preflight then checks `nim` as `OK` instead of
+  `NOT_SELECTED`.
+- Subject replay dependency roots are a caller prerequisite: either set
+  `AXIOM_REPLAY_DEP_PATHS` to `:`-separated existing package roots (Core uses
+  them verbatim), or provide a populated Nimble store under
+  `$HOME/.nimble/{pkgs2,pkgcache,pkgs}`. When the roots are missing or an
+  override entry is not a directory, the adapter fails closed before `ax
+  prove` with a named `AXIOM_REPLAY_DEP_PATHS` / subject dependency roots
+  diagnostic and writes `replay-prerequisites.json`; it never lets a replay
+  that cannot execute degrade silently to `propositionVerdict=UNKNOWN`.
+- `AXIOM_REPLAY_DEP_PATHS` is the documented override. The adapter does not
+  attempt to infer or provision a subject-specific dependency stack.
 
 ### Rust lane (`runtime-lane: rust-lane`, or automatic for a Cargo subject)
 
@@ -384,13 +417,14 @@ summary is written to `runtime-bootstrap.json` in the diagnostic artifact
 
 Legacy releases (no `runtimeContractSha256`) have no runtime contract; callers
 still need `git`, `curl`, `tar`, `sha256sum`, `jq`, `gh`, and `libpcre3` on
-the runner. For lanes that require other CONDITIONAL components (Nim replay /
-Lean kernel), the Core-documented toolchain (Nim 2.2.10, Lean 4.33.0) and
-replay dependencies remain runner prerequisites; the adapter records them as
-skipped and never provisions them. On releases carrying the CI contract,
-`ax version --preflight --json [--lane <lane>]` enforces the Core runtime
-contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3, `git`,
-`libpcre3`; plus `charon`, `rustup`, `lean` for `rust-lane`) before
+the runner. For lanes that require other CONDITIONAL components not selected
+by the adapter (for example Lean kernel verification), the Core-documented
+toolchain and replay dependencies remain runner prerequisites; the adapter
+records them as skipped and never provisions them. On releases carrying the CI
+contract, `ax version --preflight --json [--lane <lane>]` enforces the Core
+runtime contract (REQUIRED components on `linux-x86_64`: `z3` 4.13.3, `git`,
+`libpcre3`; plus `charon`, `rustup`, `lean` for `rust-lane`; plus `nim` for
+the contract's replay lane when a replay-stamping spec is selected) before
 `ax prove` runs (see `docs/integration-contract.md` §4–§5).
 
 ### Verified end-to-end on v0.10.1 (GitHub-hosted `ubuntu-24.04`)
@@ -456,12 +490,16 @@ HEAD) is rejected fail-closed with an explicit adapter error.
   the adapter consumes the canonical-export bundle chain as an opt-in
   non-authority follow-up. Neither a capsule result nor a bundle result is a
   subject verdict.
-- It does **not** provision the replay toolchain or dependency roots that
-  `ax cert capsule-export` re-execution needs; export fails closed without
-  them. Runtime bootstrap covers the `REQUIRED` components declared in the
-  verified Core runtime contract (z3, libpcre3, git presence) plus, only when
-  `rust-lane` is selected, that lane's `charon`, `rustup`, and `lean`
-  components. `nim` and the Lean kernel/replay lanes are not provisioned.
+- It does **not** provision subject-specific replay dependency roots that
+  `ax prove` replay and `ax cert capsule-export` re-execution need; callers
+  provide them via `AXIOM_REPLAY_DEP_PATHS` or a populated Nimble store, and
+  the adapter fails closed before prove when they are missing/invalid.
+  Runtime bootstrap covers the `REQUIRED` components declared in the verified
+  Core runtime contract (z3, libpcre3, git presence), that lane's `charon`,
+  `rustup`, and `lean` components when `rust-lane` is selected, and the
+  contract-pinned `nim` component when a replay-stamping spec selects the
+  replay lane. Lean kernel/replay lanes other than `rust-lane` are not
+  provisioned.
 - It does **not** run `evidence-verify --kernel` or the full profile, and does
   not supply external GitHub observations for the `provenance` or
   `mergeAuthority` legs; the follow-up uses `--profile core` and never promotes
@@ -481,12 +519,14 @@ scripts/lib/ci_diagnostics.sh
 scripts/lib/ci_capsule.sh
 scripts/lib/ci_bundle.sh
 scripts/lib/ci_runtime.sh
+scripts/lib/ci_replay.sh
 tests/test_exit_projection.sh
 tests/test_ci_diagnostics.sh
 tests/test_ci_contract.sh
 tests/test_ci_capsule.sh
 tests/test_ci_bundle.sh
 tests/test_ci_runtime.sh
+tests/test_ci_replay.sh
 tests/fixtures/
 .github/workflows/ci.yml
 .github/workflows/pinned-consumer.yml

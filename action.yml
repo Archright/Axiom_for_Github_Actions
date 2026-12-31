@@ -46,7 +46,12 @@ inputs:
       adapter provisions the contract-pinned charon (supply-pin tarball,
       AXIOM_CHARON_BIN), rustup (isolated RUSTUP_HOME/CARGO_HOME, pinned
       nightly toolchain + rustc-dev/llvm-tools/rust-src) and Lean (isolated
-      ELAN_HOME) components before Core preflight decides READY.
+      ELAN_HOME) components before Core preflight decides READY. When a
+      proposal selects a verified-bundle spec that stamps a replay harness,
+      the adapter additionally selects the contract lane that provisions the
+      pinned Nim component (2.2.10) and requires the subject's replay
+      dependency roots before prove: AXIOM_REPLAY_DEP_PATHS (override) or a
+      populated Nimble store; missing/invalid roots fail closed.
     required: false
     default: ''
   scope-lock-path:

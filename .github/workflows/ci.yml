@@ -54,9 +54,11 @@ jobs:
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
             scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
             scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
+            scripts/lib/ci_replay.sh \
             tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
             tests/test_ci_contract.sh tests/test_ci_capsule.sh \
-            tests/test_ci_bundle.sh tests/test_ci_runtime.sh scripts/validate.sh
+            tests/test_ci_bundle.sh tests/test_ci_runtime.sh \
+            tests/test_ci_replay.sh scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -68,12 +70,14 @@ jobs:
           bash -n scripts/lib/ci_capsule.sh
           bash -n scripts/lib/ci_bundle.sh
           bash -n scripts/lib/ci_runtime.sh
+          bash -n scripts/lib/ci_replay.sh
           bash -n tests/test_exit_projection.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
           bash -n tests/test_ci_capsule.sh
           bash -n tests/test_ci_bundle.sh
           bash -n tests/test_ci_runtime.sh
+          bash -n tests/test_ci_replay.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
@@ -85,6 +89,7 @@ jobs:
           bash tests/test_ci_capsule.sh
           bash tests/test_ci_bundle.sh
           bash tests/test_ci_runtime.sh
+          bash tests/test_ci_replay.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -340,6 +345,56 @@ jobs:
               f.write("\n")
           PY
 
+      - name: Stage pinned replay dependency roots (AXIOM_REPLAY_DEP_PATHS)
+        run: |
+          set -euo pipefail
+          # The ticket-wait lane stamps a replay harness (config/spec replay
+          # object): Core's counterexample replay compiles and runs the stamped
+          # Nim harness against the subject checkout. The hosted runner has an
+          # empty Nimble store, so stage the subject's pinned dependency closure
+          # as explicit checkouts and export the documented AXIOM_REPLAY_DEP_PATHS
+          # override (engine design (b), verbatim roots). Every entry is pinned
+          # to a full 40-hex commit and verified after checkout.
+          deps_dir="$RUNNER_TEMP/axiom-real-subject-replay-deps"
+          rm -rf "$deps_dir"
+          mkdir -p "$deps_dir"
+          paths=""
+          while read -r slug sha name; do
+            [ -n "$slug" ] || continue
+            [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
+              || { echo "::error::invalid replay dependency slug '$slug'"; exit 1; }
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] \
+              || { echo "::error::replay dependency $slug sha is not a full 40-hex commit: '$sha'"; exit 1; }
+            dest="$deps_dir/$name"
+            git init -q "$dest"
+            git -C "$dest" remote add origin "https://github.com/$slug"
+            git -C "$dest" fetch -q --depth=1 origin "$sha"
+            git -C "$dest" checkout -q FETCH_HEAD
+            actual="$(git -C "$dest" rev-parse HEAD)"
+            [ "$actual" = "$sha" ] \
+              || { echo "::error::replay dependency $slug HEAD $actual != pinned $sha"; exit 1; }
+            if [ -f "$dest/.gitmodules" ]; then
+              git -C "$dest" submodule update --init --recursive --depth=1
+            fi
+            paths="${paths:+$paths:}$dest"
+          done <<'EOF'
+          status-im/nim-serialization b5473564e80a4908cf6c5a038e4c4a6ca7de2223 nim-serialization
+          status-im/nim-faststreams 059bc2f52546ac14b583639c33372c14b1d46fa3 nim-faststreams
+          status-im/nim-stew 4382b18f04b3c43c8409bfcd6b62063773b2bbaa nim-stew
+          arnetheduck/nim-results df8113dda4c2d74d460a8fa98252b0b771bf1f27 nim-results
+          status-im/nim-chronicles 45c823b8af409f82fa35fd5e1f6a7c9a06fe3137 nim-chronicles
+          status-im/nim-chronos 4df99a511ad12ee90fe758004c22d9e6fac83e60 nim-chronos
+          cheatfate/nimcrypto b3dbc9c4d08e58c5b7bfad6dc7ef2ee52f2f4c08 nimcrypto
+          status-im/nim-bearssl 6a98e65d6860971a4b5e7672a5c5ad8a737d5ef8 nim-bearssl
+          vacp2p/nim-boringssl beaa95d71cbda430c0906871eaacbf43e7170406 nim-boringssl
+          status-im/nim-protobuf-serialization a671c6d497c7028ed7390b2d5a80c7b62138c586 nim-protobuf-serialization
+          status-im/nim-secp256k1 4e1ccd554777e4f9f790176bcffd8009a75fd2b7 nim-secp256k1
+          status-im/nim-json-serialization 92a8a05528b0fbc1b4cd91e76daaae57c1ae3a47 nim-json-serialization
+          EOF
+          test -n "$paths"
+          echo "AXIOM_REPLAY_DEP_PATHS=$paths" >> "$GITHUB_ENV"
+          echo "staged replay dependency roots: $paths"
+
       - name: Run Axiom composite action on the real subject
         id: run-axiom
         uses: ./
@@ -382,6 +437,11 @@ jobs:
           echo "exit-code=$EXIT_CODE verdict=$VERDICT report-path=$REPORT_PATH ci-result-path=$CI_RESULT_PATH"
           echo "diagnostics-annotations=${DIAG_ANNOTATIONS:-<unset>} omitted=${DIAG_OMITTED:-<unset>}"
           echo "capsule-status=${CAPSULE_STATUS:-<unset>} path=${CAPSULE_PATH:-<unset>}"
+          if [ -z "$EXIT_CODE" ] || [ "$VERDICT" = "UNKNOWN" ]; then
+            ADAPTER_ERROR="$(cat "$RUNNER_TEMP/axiom-diagnostic/adapter-error.txt" 2>/dev/null || true)"
+            echo "::error::Axiom adapter failed closed before prove (verdict=${VERDICT:-<empty>} exit-code=${EXIT_CODE:-<empty>}): ${ADAPTER_ERROR:-no adapter-error.txt}; see axiom-diagnostic-real-subject artifact"
+            exit 1
+          fi
           test "$EXIT_CODE" = "1"
           test -n "$REPORT_PATH"
           test -f "$REPORT_PATH"
@@ -405,16 +465,23 @@ jobs:
             jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-TICKET-WAIT"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].verification.attempted == true' "$CI_RESULT_PATH" >/dev/null
+            # The ticket-wait lane stamps a replay template: the expected
+            # proposition verdict is DISPROVED (replay agreed). A regression to
+            # UNKNOWN (e.g. missing Nim/replay dependency roots) must fail this
+            # job loudly instead of passing on attempted=true alone.
+            . scripts/lib/ci_replay.sh
+            replay_assert_expected_verdict "$CI_RESULT_PATH" DISPROVED "real-subject ticket-wait lane"
             # P6 optional diagnostics (v0.7.3+): the ticket-wait unit's resolved
             # declaration location is emitted from the measured checkout bytes
-            # (declared source_location input is not the source of truth).
+            # (declared source_location input is not the source of truth). The
+            # DISPROVED outcome maps to Core's unit.disproved error diagnostic.
             if jq -e 'has("diagnostics")' "$CI_RESULT_PATH" >/dev/null; then
               jq -e '.diagnostics.schemaVersion == "axiom.ci-diagnostics.v1"' "$CI_RESULT_PATH" >/dev/null
               jq -e '.diagnostics.valid == true and .diagnostics.present == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
               jq -e '.diagnostics.items | length == 1' "$CI_RESULT_PATH" >/dev/null
               jq -e '.diagnostics.items[0].unit == "libp2p/protocols/kademlia/protobuf.nim::toBytes"' "$CI_RESULT_PATH" >/dev/null
-              jq -e '.diagnostics.items[0].code == "unit.unresolved"' "$CI_RESULT_PATH" >/dev/null
-              jq -e '.diagnostics.items[0].severity == "warning"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].code == "unit.disproved"' "$CI_RESULT_PATH" >/dev/null
+              jq -e '.diagnostics.items[0].severity == "error"' "$CI_RESULT_PATH" >/dev/null
               jq -e '.diagnostics.items[0].location != null' "$CI_RESULT_PATH" >/dev/null
               jq -e '.diagnostics.items[0].location.file == "libp2p/protocols/kademlia/protobuf.nim"' "$CI_RESULT_PATH" >/dev/null
               jq -e '.diagnostics.items[0].location.symbol == "toBytes"' "$CI_RESULT_PATH" >/dev/null
@@ -426,36 +493,43 @@ jobs:
               test "$DIAG_OMITTED" = "0"
             fi
             # P4 A2 optional evidence capsule (opt-in true, v0.8.1+):
-            # non-authority. The hosted runner has no Nim replay toolchain and
-            # the ticket-wait lane is not a replay-confirmed disproof, so the
-            # real-subject run does not produce a capsule; the honest outcome
-            # (`not-produced`) must never change verdict/exit and every capsule
-            # output stays empty.
+            # non-authority. The replay-confirmed DISPROVED lane plus the
+            # provisioned Nim and pinned replay dependency roots lets
+            # capsule-export re-execute the stamped harness and PASS, then
+            # capsule-verify PASSes structurally (claimStatus/provenance stay
+            # UNKNOWN on the offline path and are never promoted). Capsule
+            # results never change verdict/exit.
             jq -e '.capsule != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.capsule.optIn == true and .capsule.supported == true and .capsule.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            test "$CAPSULE_STATUS" = "not-produced"
-            test -z "$CAPSULE_PATH"
-            test -z "$CAPSULE_VERDICT"
-            test -z "$CAPSULE_INTEGRITY"
-            test -z "$CAPSULE_CLAIM_STATUS"
-            test -z "$CAPSULE_ASSESSMENT_COMPLETENESS"
-            test -z "$CAPSULE_CLAIM_ASSESSMENTS"
-            test -z "$CAPSULE_PROVENANCE_STATUS"
-            jq -e '.capsule.status == "not-produced"
+            test "$CAPSULE_STATUS" = "produced"
+            test "$CAPSULE_PATH" = "capsule"
+            test "$CAPSULE_VERDICT" = "PASS"
+            test "$CAPSULE_INTEGRITY" = "PASS"
+            test "$CAPSULE_CLAIM_STATUS" = "UNKNOWN"
+            test "$CAPSULE_ASSESSMENT_COMPLETENESS" = "COMPLETE"
+            test "$CAPSULE_PROVENANCE_STATUS" = "UNKNOWN"
+            test -n "$CAPSULE_CLAIM_ASSESSMENTS"
+            printf '%s' "$CAPSULE_CLAIM_ASSESSMENTS" | jq -e 'type == "array" and length == 1 and .[0].kind == "replay_observation"' >/dev/null
+            jq -e '.capsule.status == "produced"
+                   and .capsule.capsulePath == "capsule"
                    and .capsule.export.present == true
                    and .capsule.export.valid == true
-                   and .capsule.verify.present == false' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            # policy requirement is met by the official v0.8.1 bundle: the
-            # refusal is about replay evidence, not missing policy bytes.
-            jq -e '(.capsule.export.detail // "") | (test("policy file unreadable") | not) and (test("replay") or test("disproof") or test("replay material"))' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+                   and .capsule.export.verdict == "PASS"
+                   and .capsule.verify.present == true
+                   and .capsule.verify.valid == true
+                   and .capsule.verify.verdict == "PASS"
+                   and .capsule.verify.capsuleIntegrity == "PASS"
+                   and .capsule.verify.claimStatus == "UNKNOWN"
+                   and .capsule.verify.assessmentCompleteness == "COMPLETE"
+                   and .capsule.verify.provenanceAnchorStatus == "UNKNOWN"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+, official v0.9.1+ bundle carries the export policy inputs):
-            # non-authority. The real-subject ticket-wait lane is a
-            # disproved/unresolved claim, not a verified certificate set, so
-            # the bundle chain cannot produce a bundle on the hosted runner
-            # (no Lean/Z3 toolchain provisioned, no canonical certificate
-            # claim); the honest outcome is `not-produced` and the verify step
-            # must never run. The refused outcome must never change
-            # verdict/exit and every bundle output stays empty.
+            # non-authority. The real-subject ticket-wait DISPROVED state has no
+            # sealed canonicalEvidence rows (the claim is replay-observed, not a
+            # verified certificate set), so the bundle chain stops before
+            # canonical export and cannot produce a bundle; the honest outcome
+            # is `not-produced` and the verify step must never run. The refused
+            # outcome must never change verdict/exit and every bundle output
+            # stays empty.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"

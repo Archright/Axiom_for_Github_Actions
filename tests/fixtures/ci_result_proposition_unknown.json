@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [
+      {
+        "targetSymbol": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "adoptedSpecRef": {
+          "specId": "SPEC-LIBP2P-TICKET-WAIT",
+          "specRelPath": "nim_libp2p_ticket_wait_truncation.json"
+        },
+        "ruleJudgment": "",
+        "bugAttribution": "Unknown",
+        "propositionVerdict": "UNKNOWN"
+      }
+    ],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "tw-1",
+        "capability": {
+          "status": "CAPABLE"
+        },
+        "verification": {
+          "attempted": true,
+          "verdict": "UNKNOWN"
+        }
+      }
+    ]
+  }
+}
