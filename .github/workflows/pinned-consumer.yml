@@ -65,7 +65,10 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        uses: Archright/Axiom_for_Github_Actions@d0f2f391595186c74368c3699ff0e50e8542107736b368148f3921dbe12d58b6
+        # Pinned to the v0.10.1 consumer commit (full 64-hex SHA-256 repo commit):
+        # the prior v0.9.1-era pin predates manifest-driven runtime bootstrap
+        # (libpcre3/z3) and cannot start the v0.10.1 ax binary on a fresh runner.
+        uses: Archright/Axiom_for_Github_Actions@216dda6cd74b76b68874c278e8131a4a45d2b47adb14dc6b901a2b9124317afd
         continue-on-error: true
         with:
           axiom-release-tag: v0.10.1
