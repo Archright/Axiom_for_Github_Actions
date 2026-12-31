@@ -110,7 +110,7 @@ replay_closure_nimble_requires() {
       if (name == "" || name == "nim") return
       if (!(name in seen)) { seen[name] = 1; out = out (out == "" ? "" : "\t") name }
     }
-    { src = src "\n" $0 }
+    { sub(/\r$/, ""); src = src "\n" $0 }
     END {
       buf = src
       gsub(/#[^\n]*/, "", buf)
@@ -160,6 +160,7 @@ replay_closure_cargo_lock_resolve() {
       name = ""; version = ""; source = ""
     }
     BEGIN { in_pkg = 0; count = 0 }
+    { sub(/\r$/, "") }
     /^[ \t]*\[\[package\]\][ \t]*$/ { flush(); in_pkg = 1; next }
     /^[ \t]*\[/ { flush(); in_pkg = 0; next }
     in_pkg && /^[ \t]*name[ \t]*=/ { v = $0; sub(/^[^=]*=[ \t]*/, "", v); gsub(/^"|"[ \t]*$/, "", v); name = v }
@@ -410,7 +411,10 @@ replay_closure_stage() {
         detail="Cargo.lock declares $registry_count registry crates but Cargo.toml is missing at the subject root"
         write_summary "Cargo.lock" "$subject_commit" "[]" "$lock_sha"; return 1
       fi
-      if ! cargo vendor --locked --manifest-path "$subject_dir/Cargo.toml" "$deps_dir/cargo-vendor" \
+      # `cargo vendor --locked` reads the subject's manifest and adjacent
+      # lockfile as-is and fails if either would change.
+      croot="$deps_dir/cargo-vendor"
+      if ! cargo vendor --locked --manifest-path "$subject_dir/Cargo.toml" "$croot" \
            >/dev/null 2>"$summary.err"; then
         err_detail="$(tr '\n' ' ' < "$summary.err" | sed 's/[[:space:]]*$//')"
         rm -f "$summary.err"

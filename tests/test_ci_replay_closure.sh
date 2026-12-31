@@ -439,7 +439,8 @@ expect_pass "staged closure matches the declared revisions" \
   replay_closure_verify_staged "$STAGE_SUMMARY" "$STAGED"
 printf 'drift\n' > "$STAGE_DEPS/alpha/extra.nim"
 git -C "$STAGE_DEPS/alpha" add extra.nim
-git -C "$STAGE_DEPS/alpha" commit -qm "drift"
+git -C "$STAGE_DEPS/alpha" -c user.name="closure-test" \
+  -c user.email="closure-test@example.invalid" commit -qm "drift"
 DRIFT_ERR="$TMP/drift.err"
 if replay_closure_verify_staged "$STAGE_SUMMARY" "$STAGED" 2> "$DRIFT_ERR"; then
   bad "drifted staged HEAD fails the closure assertion"
