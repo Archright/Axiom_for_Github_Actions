@@ -593,7 +593,7 @@ jobs:
           subject-path: .axiom-ci/rust-subject
           subject-repository: ${{ github.repository }}
           runtime-lane: rust-lane
-          scope-lock-path: data/verification_scope.lock
+          scope-lock-path: .axiom-ci/rust-subject/data/verification_scope.lock
           artifact-name: axiom-diagnostic-rust-lane
 
       - name: Assert rust-lane outputs
