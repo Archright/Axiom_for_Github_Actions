@@ -54,11 +54,12 @@ jobs:
             scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
             scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
             scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
-            scripts/lib/ci_replay.sh \
+            scripts/lib/ci_replay.sh scripts/lib/ci_replay_closure.sh \
             tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
             tests/test_ci_contract.sh tests/test_ci_capsule.sh \
             tests/test_ci_bundle.sh tests/test_ci_runtime.sh \
-            tests/test_ci_replay.sh scripts/validate.sh
+            tests/test_ci_replay.sh tests/test_ci_replay_closure.sh \
+            scripts/validate.sh
 
       - name: Bash syntax
         run: |
@@ -71,6 +72,7 @@ jobs:
           bash -n scripts/lib/ci_bundle.sh
           bash -n scripts/lib/ci_runtime.sh
           bash -n scripts/lib/ci_replay.sh
+          bash -n scripts/lib/ci_replay_closure.sh
           bash -n tests/test_exit_projection.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
@@ -78,6 +80,7 @@ jobs:
           bash -n tests/test_ci_bundle.sh
           bash -n tests/test_ci_runtime.sh
           bash -n tests/test_ci_replay.sh
+          bash -n tests/test_ci_replay_closure.sh
           bash -n scripts/validate.sh
 
       - name: Unit tests
@@ -90,6 +93,7 @@ jobs:
           bash tests/test_ci_bundle.sh
           bash tests/test_ci_runtime.sh
           bash tests/test_ci_replay.sh
+          bash tests/test_ci_replay_closure.sh
 
   smoke:
     name: Smoke run pinned Axiom release
@@ -345,56 +349,6 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Stage pinned replay dependency roots (AXIOM_REPLAY_DEP_PATHS)
-        run: |
-          set -euo pipefail
-          # The ticket-wait lane stamps a replay harness (config/spec replay
-          # object): Core's counterexample replay compiles and runs the stamped
-          # Nim harness against the subject checkout. The hosted runner has an
-          # empty Nimble store, so stage the subject's pinned dependency closure
-          # as explicit checkouts and export the documented AXIOM_REPLAY_DEP_PATHS
-          # override (engine design (b), verbatim roots). Every entry is pinned
-          # to a full 40-hex commit and verified after checkout.
-          deps_dir="$RUNNER_TEMP/axiom-real-subject-replay-deps"
-          rm -rf "$deps_dir"
-          mkdir -p "$deps_dir"
-          paths=""
-          while read -r slug sha name; do
-            [ -n "$slug" ] || continue
-            [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] \
-              || { echo "::error::invalid replay dependency slug '$slug'"; exit 1; }
-            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] \
-              || { echo "::error::replay dependency $slug sha is not a full 40-hex commit: '$sha'"; exit 1; }
-            dest="$deps_dir/$name"
-            git init -q "$dest"
-            git -C "$dest" remote add origin "https://github.com/$slug"
-            git -C "$dest" fetch -q --depth=1 origin "$sha"
-            git -C "$dest" checkout -q FETCH_HEAD
-            actual="$(git -C "$dest" rev-parse HEAD)"
-            [ "$actual" = "$sha" ] \
-              || { echo "::error::replay dependency $slug HEAD $actual != pinned $sha"; exit 1; }
-            if [ -f "$dest/.gitmodules" ]; then
-              git -C "$dest" submodule update --init --recursive --depth=1
-            fi
-            paths="${paths:+$paths:}$dest"
-          done <<'EOF'
-          status-im/nim-serialization b5473564e80a4908cf6c5a038e4c4a6ca7de2223 nim-serialization
-          status-im/nim-faststreams 059bc2f52546ac14b583639c33372c14b1d46fa3 nim-faststreams
-          status-im/nim-stew 4382b18f04b3c43c8409bfcd6b62063773b2bbaa nim-stew
-          arnetheduck/nim-results df8113dda4c2d74d460a8fa98252b0b771bf1f27 nim-results
-          status-im/nim-chronicles 45c823b8af409f82fa35fd5e1f6a7c9a06fe3137 nim-chronicles
-          status-im/nim-chronos 4df99a511ad12ee90fe758004c22d9e6fac83e60 nim-chronos
-          cheatfate/nimcrypto b3dbc9c4d08e58c5b7bfad6dc7ef2ee52f2f4c08 nimcrypto
-          status-im/nim-bearssl 6a98e65d6860971a4b5e7672a5c5ad8a737d5ef8 nim-bearssl
-          vacp2p/nim-boringssl beaa95d71cbda430c0906871eaacbf43e7170406 nim-boringssl
-          status-im/nim-protobuf-serialization a671c6d497c7028ed7390b2d5a80c7b62138c586 nim-protobuf-serialization
-          status-im/nim-secp256k1 4e1ccd554777e4f9f790176bcffd8009a75fd2b7 nim-secp256k1
-          status-im/nim-json-serialization 92a8a05528b0fbc1b4cd91e76daaae57c1ae3a47 nim-json-serialization
-          EOF
-          test -n "$paths"
-          echo "AXIOM_REPLAY_DEP_PATHS=$paths" >> "$GITHUB_ENV"
-          echo "staged replay dependency roots: $paths"
-
       - name: Run Axiom composite action on the real subject
         id: run-axiom
         uses: ./
@@ -475,6 +429,22 @@ jobs:
             # replay-confirmed disproof; a display-only DISPROVED with basis=NONE
             # means the pinned bundle predates the evidence gate and must fail.
             jq -e '.runOutcome.basis == "DISPROVED"' "$CI_RESULT_PATH" >/dev/null
+            # The replay dependency closure is derived from the subject's own
+            # lock (nix/libp2p.lock, Nimble schema v2) by the Action itself:
+            # no workflow-local pin list and no AXIOM_REPLAY_DEP_PATHS override.
+            # Assert the artifact says where the closure came from and that the
+            # staged roots match the locked revisions.
+            jq -e '.replay.dependencyRoots.source == "subject-lock"
+                   and .replay.dependencyRoots.status == "ok"
+                   and .replay.dependencyRoots.derivedFrom.path == "nix/libp2p.lock"
+                   and .replay.dependencyRoots.derivedFrom.commit == "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+                   and (.replay.dependencyRoots.derivedFrom.sha256 | test("^[0-9a-f]{64}$"))
+                   and (.replay.dependencyRoots.entries | length) == (.replay.dependencyRoots.packages | length)
+                   and (.replay.dependencyRoots.entries | length) > 0' \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.replay.dependencyRoots.packages
+                   | length == 21 and all(.[]; (.revision | test("^[0-9a-f]{40}$")) and (.name != "nim"))' \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             # P6 optional diagnostics (v0.7.3+): the ticket-wait unit's resolved
             # declaration location is emitted from the measured checkout bytes
             # (declared source_location input is not the source of truth). The

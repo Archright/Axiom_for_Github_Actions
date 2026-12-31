@@ -217,8 +217,9 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   `specIds`), the requested `lanes`, the `nim` toolchain record from Core
   preflight (`toolchain`), and the subject dependency-root assessment
   (`dependencyRoots`: `envVar=AXIOM_REPLAY_DEP_PATHS`, `source`
-  `override`/`nimble-store`/`missing`/`not-required`, `status`, `detail`,
-  `entries`)
+  `override`/`subject-lock`/`nimble-store`/`missing`/`not-required`, `status`,
+  `detail`, `entries`; for `subject-lock` also `derivedFrom`
+  `{path, commit, sha256}` and the staged `packages` `[{name, revision, url}]`)
 - `diagnostics-summary.json`: adapter-side annotation emission summary (also
   embedded as `diagnostic.json.diagnostics`)
 - `attestation-verified.json` (output of `gh attestation verify --format json`)
@@ -302,14 +303,34 @@ Activated only when the verified release manifest carries a 64-hex
    non-zero preflight exit or any validation failure fails closed before
    `ax prove` (`exit-code` empty, `verdict=UNKNOWN`).
    After preflight, when a replay-stamping spec was selected, the adapter
-   assesses the subject replay dependency roots: a non-empty
-   `AXIOM_REPLAY_DEP_PATHS` override must contain only existing directories
-   (normalized like Core), otherwise a populated Nimble store under
-   `$HOME/.nimble/{pkgs2,pkgcache,pkgs}` is required. Missing/invalid roots
-   fail closed before `ax prove` with an adapter error naming the missing
-   prerequisite and `AXIOM_REPLAY_DEP_PATHS`, and write
-   `replay-prerequisites.json`; the adapter never lets a replay that cannot
-   execute degrade silently to `propositionVerdict=UNKNOWN`.
+   resolves the subject replay dependency roots in this order:
+   - a non-empty `AXIOM_REPLAY_DEP_PATHS` override wins wholesale (normalized
+     like Core; every entry must be an existing directory). An invalid override
+     fails closed and is never replaced by a derived closure;
+   - otherwise the closure is derived from the subject's own lock
+     (`scripts/lib/ci_replay_closure.sh`): `nix/libp2p.lock` (Nimble lockfile
+     schema version 2), else `nimble.lock` at the subject root, else
+     `Cargo.lock`. Every Nim package is staged at its locked full 40-hex
+     revision (`git init` + `fetch --depth=1 <rev>` + checkout, submodules
+     honoured) and its HEAD is verified against the lock; the staged roots are
+     re-asserted against the declared revisions immediately before prove. A
+     lock entry that is not a full 40-hex commit, an unsupported
+     `downloadMethod`, a malformed lock, a failed checkout, or a staged-HEAD
+     drift fails closed and never builds a different closure. `*.nimble`
+     requires are used only as a diagnostic fallback when no lock exists (they
+     carry no pinned revisions and are never staged). A Cargo.lock closure is
+     staged as well: git dependencies at their recorded full 40-hex revision
+     (a short or missing rev fails closed) and registry crates via
+     `cargo vendor --locked` into one shared vendor root (fail-closed when
+     cargo or the subject Cargo.toml is absent);
+   - otherwise a populated Nimble store under
+     `$HOME/.nimble/{pkgs2,pkgcache,pkgs}` is used.
+   A subject with no lock and no populated store fails closed before `ax prove`
+   with an adapter error naming the missing prerequisite and
+   `AXIOM_REPLAY_DEP_PATHS`, and writes `replay-prerequisites.json` (recording
+   `source=subject-lock`, `derivedFrom.{path,commit,sha256}`, and the staged
+   `packages` when the lock was used); the adapter never lets a replay that
+   cannot execute degrade silently to `propositionVerdict=UNKNOWN`.
 4. Runs
    `AXIOM_STATE_DIR=<state> AXIOM_SUBJECT_REPOSITORY=<slug> ax prove --proposals <copy> --project <subject> --subject-binding execution-bound --fresh`.
    Core measures the checkout identity (worktree root, clean tracked tree,
@@ -424,8 +445,9 @@ run:
    --state-file <state-file> --out <diagnostic>/capsule --json` is run. The
    export re-executes the recorded replay harness once under the caller's
    environment (the Action provisions contract-pinned Nim when a
-   replay-stamping spec is selected, but subject replay dependency roots, e.g.
-   `AXIOM_REPLAY_DEP_PATHS`, are NOT provisioned by the Action) and is never
+   replay-stamping spec is selected, and exports the subject-lock derived
+   dependency roots as `AXIOM_REPLAY_DEP_PATHS` when it staged them; an
+   explicit caller override is inherited unchanged) and is never
    part of the prove run; its exit never touches the prove exit or
    `runOutcome`. stdout is accepted only
    when it validates as `axiom.cert-capsule-export.v1` (`schema`, `verdict`
@@ -538,16 +560,17 @@ therefore fails closed with `policy file unreadable
 (config/policy/merge_admission.json)` (`axiom.cert-capsule-export.v1` verdict
 `FAIL`, exit 1). Official v0.8.1+ bundles carry that policy file unmodified
 (Core productization contract §1b amendment), so the policy requirement is met
-from the release assets alone. In addition a hosted runner provides no
-subject replay-dependency store unless the caller provisions it (the adapter
-provisions contract-pinned Nim for replay-stamping specs but fails closed
-before prove when `AXIOM_REPLAY_DEP_PATHS`/a populated Nimble store is absent).
+from the release assets alone. On a hosted runner the adapter derives the
+subject's replay dependency closure from the subject lock for replay-stamping
+specs (contract-pinned Nim + staged locked packages; fails closed before prove
+when no lock, override, or populated Nimble store exists).
 The `smoke` and `pinned-consumer` CI fixtures have no replay-confirmed
 disproof: with opt-in `true` their assertions expect
 `capsule-status=not-produced` with Core's refusal recorded verbatim and
-unchanged verdict/exit. The `real-subject` job stages the subject's pinned
-replay dependency closure via `AXIOM_REPLAY_DEP_PATHS`, so its replay-confirmed
-`DISPROVED` run expects `capsule-status=produced` (export and structural verify
+unchanged verdict/exit. The `real-subject` job's replay-confirmed `DISPROVED`
+run derives the closure from the subject's own `nix/libp2p.lock`
+(`dependencyRoots.source=subject-lock`), so it expects
+`capsule-status=produced` (export and structural verify
 `PASS`; `claimStatus` and `provenanceAnchorStatus` stay `UNKNOWN` on the
 offline path and are never promoted).
 
@@ -570,17 +593,16 @@ public commit `iftech/nim-libp2p@583f2c2e…` with `SPEC-LIBP2P-TICKET-WAIT`
 reproduced). The job asserts the expected proposition verdict `DISPROVED`
 (`display.propositions[].verification.verdict` and
 `display.units[].propositionVerdict`), not just `attempted=true`, so a
-regression to `UNKNOWN` fails the job loudly. Because the hosted runner has no
-subject dependency store, the job stages the subject's pinned replay
-dependency closure as explicit checkouts and exports `AXIOM_REPLAY_DEP_PATHS`
-(each entry pinned to a full 40-hex commit and verified after checkout;
-submodules initialized at their pinned commits). The adapter then provisions
-the contract-pinned Nim 2.2.10, verifies Core preflight reports the `nim`
-component checked/OK for the replay lane, requires the dependency roots, and
-fails closed before prove with the named missing prerequisite
-(`AXIOM_REPLAY_DEP_PATHS`) if the roots are absent/invalid (or with Core's
-`nim` blocker if the toolchain is unavailable). A minimal SHA-1 fixture that
-does not contain `protobuf.nim` stays inert for ticket-wait and passes.
+regression to `UNKNOWN` fails the job loudly. The `real-subject` job passes
+only the documented Action inputs; it has no workflow-local pin list and sets
+no `AXIOM_REPLAY_DEP_PATHS` override. The Action derives the closure from the
+subject's own `nix/libp2p.lock` and stages it at the locked revisions, so its
+replay-confirmed `DISPROVED` run records `dependencyRoots.source=subject-lock`
+with `derivedFrom.path=nix/libp2p.lock` at the subject commit and expects
+`capsule-status=produced` (export and structural verify `PASS`;
+`claimStatus` and `provenanceAnchorStatus` stay `UNKNOWN` on the offline path
+and are never promoted). A minimal SHA-1 fixture that does not contain
+`protobuf.nim` stays inert for ticket-wait and passes.
 
 ## 2. Explicit non-contracts
 
@@ -620,20 +642,23 @@ does not contain `protobuf.nim` stays inert for ticket-wait and passes.
   non-authority follow-up. No capsule output and no bundle output is a subject
   verdict.
 - No VKD claim about the subject.
-- No subject replay dependency provisioning and no capsule/kernel toolchain
-  provisioning: the Action never installs subject replay dependency roots, or
-  Lean for capsule/kernel lanes; `capsule-export` re-executes the recorded
-  replay harness and fails closed when the caller environment lacks them
-  (§1.6.2). The manifest-driven runtime bootstrap provisions the `REQUIRED`
+- No subject replay dependency resolution for subjects without a declared
+  closure, and no capsule/kernel toolchain provisioning: the Action derives
+  and stages a replay closure only from the subject's own lock (`nix/*.lock`,
+  `nimble.lock` or `Cargo.lock`; an explicit `AXIOM_REPLAY_DEP_PATHS` override
+  wins wholesale) and never guesses "latest" or installs a different closure;
+  `capsule-export`
+  re-executes the recorded replay harness and fails closed when the caller
+  environment lacks the roots it needs (§1.6.2). The manifest-driven runtime
+  bootstrap provisions the `REQUIRED`
   components of the verified Core runtime contract (`z3`, `libpcre3` when
   absent, `git` presence), that lane's `charon`, `rustup`, and `lean`
   components when `rust-lane` is selected, and the contract-pinned `nim`
   component when a replay-stamping spec selects the replay lane. Unselected
   CONDITIONAL components and the Lean kernel/replay lanes are recorded as
-  `skipped` and never installed; subject replay dependency roots remain the
-  caller's responsibility (the `real-subject` CI job is a caller that stages
-  them explicitly via `AXIOM_REPLAY_DEP_PATHS`) and are checked fail-closed
-  before prove.
+  `skipped` and never installed; subject replay dependency roots are resolved
+  fail-closed before prove (lock derivation, override, or populated Nimble
+  store).
 - No `evidence-verify --kernel` / full-profile verification from the Action:
   the bundle follow-up uses `--profile core` (bundle-only legs). Kernel
   re-execution (`--kernel`) requires the pinned Lean/Z3 toolchain and the
@@ -685,9 +710,11 @@ does not contain `protobuf.nim` stays inert for ticket-wait and passes.
   stamps a replay harness, the adapter also selects the contract lane for
   `nim` and provisions the pinned Nim 2.2.10 archive into
   `$RUNNER_TEMP/axiom-integration/runtime` (SHA-256 verified, version probed,
-  `bin/` on `PATH`). Subject replay dependency roots are never inferred or
-  provisioned; `AXIOM_REPLAY_DEP_PATHS` (override) or a populated Nimble store
-  under `$HOME/.nimble` is required and checked fail-closed before prove. For
+  `bin/` on `PATH`). Subject replay dependency roots are resolved before prove
+  from an explicit `AXIOM_REPLAY_DEP_PATHS` override, else the subject's own
+  lock (`nix/libp2p.lock` / `nimble.lock` / `Cargo.lock`, packages staged at
+  locked 40-hex revisions and verified), else a populated Nimble store under
+  `$HOME/.nimble`; resolution and staged-root verification are fail-closed. For
   other prove lanes (Lean kernel) the Core-documented toolchain remains a
   runner prerequisite, not provisioned by the Action. On `ci-result` releases,
   `ax version --preflight --json [--lane <lane>]...` is the authority: it

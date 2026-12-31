@@ -17,6 +17,7 @@ bash -n scripts/lib/ci_capsule.sh
 bash -n scripts/lib/ci_bundle.sh
 bash -n scripts/lib/ci_runtime.sh
 bash -n scripts/lib/ci_replay.sh
+bash -n scripts/lib/ci_replay_closure.sh
 bash -n tests/test_exit_projection.sh
 bash -n tests/test_ci_diagnostics.sh
 bash -n tests/test_ci_contract.sh
@@ -24,6 +25,7 @@ bash -n tests/test_ci_capsule.sh
 bash -n tests/test_ci_bundle.sh
 bash -n tests/test_ci_runtime.sh
 bash -n tests/test_ci_replay.sh
+bash -n tests/test_ci_replay_closure.sh
 bash -n scripts/validate.sh
 # Published claim-form fixture examples must stay canonical IRExpr: bare
 # "true" is not in the closed IRExpr grammar (it classifies MALFORMED_CLAIM_IR).
@@ -38,17 +40,19 @@ bash tests/test_ci_capsule.sh
 bash tests/test_ci_bundle.sh
 bash tests/test_ci_runtime.sh
 bash tests/test_ci_replay.sh
+bash tests/test_ci_replay_closure.sh
 
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -x -S warning \
     scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
     scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
     scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
-    scripts/lib/ci_replay.sh \
+    scripts/lib/ci_replay.sh scripts/lib/ci_replay_closure.sh \
     tests/test_exit_projection.sh \
     tests/test_ci_diagnostics.sh tests/test_ci_contract.sh \
     tests/test_ci_capsule.sh tests/test_ci_bundle.sh \
-    tests/test_ci_runtime.sh tests/test_ci_replay.sh scripts/validate.sh
+    tests/test_ci_runtime.sh tests/test_ci_replay.sh \
+    tests/test_ci_replay_closure.sh scripts/validate.sh
   echo "shellcheck: ok"
 else
   echo "shellcheck: not installed (skipped)" >&2

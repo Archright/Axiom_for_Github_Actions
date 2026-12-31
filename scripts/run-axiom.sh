@@ -28,6 +28,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/ci_runtime.sh"
 # shellcheck source=lib/ci_replay.sh
 . "$SCRIPT_DIR/lib/ci_replay.sh"
+# shellcheck source=lib/ci_replay_closure.sh
+. "$SCRIPT_DIR/lib/ci_replay_closure.sh"
 
 DIAG_DIR=""
 WORK_ROOT=""
@@ -462,11 +464,15 @@ fi
 
 # --- 2c. Replay prerequisites (fail closed before prove) ---------------------
 # When a replay-stamping lane is selected, the subject's replay dependency
-# roots must be available before prove. AXIOM_REPLAY_DEP_PATHS (':' -separated
-# existing directories) is the documented override; otherwise a populated
-# Nimble store under $HOME/.nimble is required. Missing/invalid roots fail
-# closed here with a named prerequisite instead of letting the replay degrade
-# silently to propositionVerdict=UNKNOWN.
+# roots must be available before prove. Resolution order, mirroring Core's
+# override-wins-wholesale rule:
+#   1. explicit AXIOM_REPLAY_DEP_PATHS override (':' -separated existing dirs);
+#   2. closure derived from the subject's own lock (nix/libp2p.lock, else
+#      nimble.lock, else Cargo.lock), each Nim package staged at its locked
+#      40-hex revision and the staged HEADs re-verified against the lock;
+#   3. populated Nimble store under $HOME/.nimble.
+# Missing/invalid roots fail closed here with a named prerequisite instead of
+# letting the replay degrade silently to propositionVerdict=UNKNOWN.
 REPLAY_DEP_JSON="$(jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" '{
   envVar: $env,
   source: "not-required",
@@ -475,11 +481,82 @@ REPLAY_DEP_JSON="$(jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" '{
   entries: []
 }')"
 REPLAY_DEP_OK="true"
+REPLAY_CLOSURE_SUMMARY="$DIAG_DIR/replay-dependency-closure.json"
+REPLAY_DERIVED_PATHS=""
+REPLAY_CLOSURE_SOURCE="none"
 if [ "$REPLAY_REQUIRED" = "true" ]; then
-  if REPLAY_DEP_JSON="$(replay_dependency_roots_assess "${AXIOM_REPLAY_DEP_PATHS:-}" "${HOME:-}")"; then
+  # Resolution order (override wins wholesale, mirroring Core):
+  #   1. explicit AXIOM_REPLAY_DEP_PATHS override (never stage the lock);
+  #   2. closure derived from the subject's own lock and staged at pinned
+  #      40-hex revisions, with the staged HEADs re-verified against the lock;
+  #   3. populated Nimble store under $HOME/.nimble;
+  #   4. fail closed with the named AXIOM_REPLAY_DEP_PATHS diagnostic.
+  # A subject that declares a lock whose entries are malformed or cannot be
+  # checked out at the pinned revision fails closed immediately (never falls
+  # back to a store or to "latest").
+  REPLAY_OVERRIDE_NORMALIZED="$(replay_dep_paths_normalized "${AXIOM_REPLAY_DEP_PATHS:-}")"
+  if [ -n "$REPLAY_OVERRIDE_NORMALIZED" ]; then
+    REPLAY_CLOSURE_SOURCE="override"
+  else
+    if REPLAY_DERIVED_PATHS="$(replay_closure_stage "$SUBJECT_DIR" "$WORK_ROOT/replay-deps" "$REPLAY_CLOSURE_SUMMARY")"; then
+      if ! replay_closure_verify_staged "$REPLAY_CLOSURE_SUMMARY" "$REPLAY_DERIVED_PATHS" 2>"$DIAG_DIR/replay-closure-verify.err"; then
+        REPLAY_CLOSURE_VERIFY_ERR="$(tr '\n' ' ' < "$DIAG_DIR/replay-closure-verify.err" | sed 's/[[:space:]]*$//')"
+        rm -f "$DIAG_DIR/replay-closure-verify.err"
+        REPLAY_CLOSURE_SOURCE="subject-lock"
+        jq -n \
+          --arg required "$REPLAY_REQUIRED" \
+          --arg detail "$REPLAY_CLOSURE_VERIFY_ERR" \
+          --arg specs "$REPLAY_SPEC_IDS" \
+          --arg lanes "$RUNTIME_LANES" \
+          --slurpfile closure "$REPLAY_CLOSURE_SUMMARY" \
+          '{schemaVersion: "axiom.github.replay-prerequisites.v1", required: ($required == "true"),
+            specIds: ($specs | split("\n") | map(select(length > 0))),
+            lanes: ($lanes | split(",") | map(select(length > 0))),
+            toolchain: null,
+            dependencyRoots: {envVar: "AXIOM_REPLAY_DEP_PATHS", source: "subject-lock", status: "invalid",
+              detail: ("staged dependency closure does not match the subject lock: " + $detail), entries: [],
+              derivedFrom: ($closure[0].derivedFrom // null)}}' \
+          > "$REPLAY_PREREQ_SUMMARY" || true
+        fail "replay prerequisite mismatch: staged dependency closure does not match the subject lock ($REPLAY_CLOSURE_VERIFY_ERR)"
+      fi
+      rm -f "$DIAG_DIR/replay-closure-verify.err"
+      REPLAY_CLOSURE_SOURCE="subject-lock"
+    else
+      REPLAY_CLOSURE_SOURCE="$(jq -r '.source // "none"' "$REPLAY_CLOSURE_SUMMARY" 2>/dev/null || echo "none")"
+      REPLAY_CLOSURE_STATUS="$(jq -r '.status // ""' "$REPLAY_CLOSURE_SUMMARY" 2>/dev/null || true)"
+      REPLAY_CLOSURE_DETAIL="$(jq -r '.detail // ""' "$REPLAY_CLOSURE_SUMMARY" 2>/dev/null || true)"
+      if [ "$REPLAY_CLOSURE_STATUS" = "invalid" ] || [ "$REPLAY_CLOSURE_STATUS" = "failed" ]; then
+        jq -n \
+          --arg source "$REPLAY_CLOSURE_SOURCE" \
+          --arg status "$REPLAY_CLOSURE_STATUS" \
+          --arg detail "$REPLAY_CLOSURE_DETAIL" \
+          --arg specs "$REPLAY_SPEC_IDS" \
+          --arg lanes "$RUNTIME_LANES" \
+          --slurpfile closure "$REPLAY_CLOSURE_SUMMARY" \
+          '{schemaVersion: "axiom.github.replay-prerequisites.v1", required: true,
+            specIds: ($specs | split("\n") | map(select(length > 0))),
+            lanes: ($lanes | split(",") | map(select(length > 0))),
+            toolchain: null,
+            dependencyRoots: {envVar: "AXIOM_REPLAY_DEP_PATHS", source: $source, status: $status,
+              detail: $detail, entries: [],
+              derivedFrom: ($closure[0].derivedFrom // null)}}' \
+          > "$REPLAY_PREREQ_SUMMARY" || true
+        fail "replay prerequisite $REPLAY_CLOSURE_STATUS: subject dependency closure could not be staged from the subject lock ($REPLAY_CLOSURE_DETAIL)"
+      fi
+    fi
+  fi
+  if REPLAY_DEP_JSON="$(replay_dependency_roots_assess "${AXIOM_REPLAY_DEP_PATHS:-}" "${HOME:-}" "$REPLAY_CLOSURE_SUMMARY" "$REPLAY_DERIVED_PATHS")"; then
     REPLAY_DEP_OK="true"
   else
     REPLAY_DEP_OK="false"
+  fi
+  # Hand the resolved roots to Core (prove and the optional capsule-export
+  # re-execution) through the documented override env var. The explicit
+  # override path is already in the environment; only the subject-lock derived
+  # roots need exporting.
+  if [ "$REPLAY_DEP_OK" = "true" ] && [ "$REPLAY_CLOSURE_SOURCE" = "subject-lock" ]; then
+    AXIOM_REPLAY_DEP_PATHS="$REPLAY_DERIVED_PATHS"
+    export AXIOM_REPLAY_DEP_PATHS
   fi
 fi
 REPLAY_TOOLCHAIN_JSON='{"component":"nim","status":"not-selected","checked":false,"ok":false,"observed":"","expectedVersion":""}'
@@ -516,6 +593,15 @@ if [ "$REPLAY_REQUIRED" = "true" ] && [ "$REPLAY_DEP_OK" != "true" ]; then
 fi
 
 # --- 3. Run ax against the workspace as an external subject ------------------
+# Final assertion before prove: the staged closure still matches the subject
+# lock's declared revisions (a mismatch fails closed, never builds a different
+# closure).
+if [ "$REPLAY_REQUIRED" = "true" ] && [ "$REPLAY_DEP_OK" = "true" ] \
+  && [ "$REPLAY_CLOSURE_SOURCE" = "subject-lock" ]; then
+  if ! REPLAY_CLOSURE_VERIFY_ERR="$(replay_closure_verify_staged "$REPLAY_CLOSURE_SUMMARY" "$REPLAY_DERIVED_PATHS" 2>&1)"; then
+    fail "replay prerequisite mismatch before prove: staged dependency closure does not match the subject lock ($REPLAY_CLOSURE_VERIFY_ERR)"
+  fi
+fi
 if [ "$SCOPE_LOCK_SOURCE" = "workspace" ]; then
   cp "$SCOPE_LOCK_SRC" "$STATE_DIR/data/verification_scope.lock"
 else
