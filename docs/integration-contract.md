@@ -196,7 +196,12 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   `runtimeLane` (`rust-lane` or `null`), `runtimePreflightLanes` (ordered
   contract lanes requested from preflight, including any contract-derived
   replay lane), `scopeLock` (`source`:
-  `bundle`/`workspace`, `sha256`), `result.contractMode` (`legacy` or
+  `bundle`/`workspace`, `sha256`), `verdictAuthority`
+  (`axiom.github.verdict-authority.v1`; see §1.6.4: `kind`
+  `scope-lock`/`propositions`/`undeclared`, `proposalsRole`
+  `advisory`/`authority`, bound `scopeLock` source/sha256, and the verbatim
+  `propositions.entries` projected from Core's display rollup),
+  `result.contractMode` (`legacy` or
   `ci-result`), `result.canonicalCiResultValid`, `replay` (the
   `replay-prerequisites.json` summary), `diagnostics` (the adapter's own emission
   summary: `present`, `valid`, `totalCount`, `itemsCount`, `annotationCount`,
@@ -206,6 +211,8 @@ The uploaded **Axiom CI Diagnostic Artifact** contains:
   `verify` fields (`capsuleIntegrity`, `claimStatus`,
   `assessmentCompleteness`, `claimAssessments`, `provenanceAnchorStatus`); see
   §1.6.2)
+- `verdict-authority.json`: the same `verdictAuthority` record as a standalone
+  file (projected verbatim from Core's validated result)
 - `capsule-summary.json` (same capsule summary, also stored as a standalone
   file)
 - `runtime-bootstrap.json` (`axiom.github.runtime-bootstrap.v1`): the adapter's
@@ -603,6 +610,105 @@ with `derivedFrom.path=nix/libp2p.lock` at the subject commit and expects
 `claimStatus` and `provenanceAnchorStatus` stay `UNKNOWN` on the offline path
 and are never promoted). A minimal SHA-1 fixture that does not contain
 `protobuf.nim` stays inert for ticket-wait and passes.
+
+### 1.6.4 Verification authority record and binding (issue #29)
+
+Core's `runOutcome.verdict` stays the sole machine verdict, but the adapter
+makes the **authority** behind that verdict explicit and fail-closed so a
+`PASS/PROVEN` can never be presented as if an unattempted or malformed
+proposition drove it. On every completed run the adapter writes a
+`verdictAuthority` record (`schemaVersion: axiom.github.verdict-authority.v1`)
+into `diagnostic.json` and `verdict-authority.json`:
+
+| Field | Contract |
+|---|---|
+| `valid` | `true` for a record whose binding held; set to `false` (with `rejectedReason`) on the standalone `verdict-authority.json` and the `diagnostic.json.verdictAuthority` copy when the binding failed closed. A record that is not `valid == true` or carries a `rejectedReason` can never validate. |
+| `kind` | `scope-lock` (Rust lane with a workspace `scope-lock-path`), `propositions` (every other lane), or `undeclared` (Rust lane without a workspace scope lock). |
+| `proposalsRole` | `advisory` for `scope-lock`/`undeclared`; `authority` for `propositions`. |
+| `scopeLock` | `{source, sha256}` of the seeded lock (`workspace` or `bundle`) as recorded by the adapter. Under `scope-lock` this must equal the seeded lock bytes (`data/verification_scope.lock`). |
+| `propositions` | `{source: "axiom.ci-result.v1 display.propositions[]", available, entries}`. `entries[]` is projected verbatim from Core's validated display rollup (`id`, `capabilityStatus`, `capabilityReason`, `attempted`, `verdict`); `available` is `false` without a canonical CI result. |
+
+**Authority selection (Core v0.10.1+).**
+
+- **Rust lane + workspace scope lock → `scope-lock`.** `ax prove --project`
+  verifies the `rust_targets` declared by the seeded scope lock (resolved with
+  `axiom.specs.json` / the subject spec). Claim-form propositions
+  (`logic: "axiom-ir-v1"`, `"axiom-claim-ir-v1"`, `"axiom-claim-ir-v2"`) are
+  capability-only intake facts in Core
+  (`docs/spec/byo_agent_proposition_contract.md` §14): they install no overlay,
+  run no claim-form verification lane, and cannot yield `PROVED`/`DISPROVED`.
+  A schema-valid claim-form proposition therefore reports
+  `INCAPABLE{CLAIM_LANE_NOT_EQUIPPED}`, `attempted=false`, `verdict=null` by
+  design — never `MALFORMED_CLAIM_IR`. The proposals document is still
+  subject-bound (execution-bound) and its single target is projected onto
+  `--target`, but it is **advisory** to the verdict and never a verdict input.
+  `axiom-claim-ir-v2` would run Core's claim lane, but that lane is not the
+  scope-lock proof; this adapter deliberately does not select it as the
+  Rust-lane authority. The verified unit (`subset_crate::checked_add_u8`) is
+  bound to the scope lock's `rust_targets`, not to the proposition.
+- **Other lanes → `propositions`.** The proposals document drives Core's run
+  outcome. A `PASS` requires every proposition `CAPABLE`, attempted
+  (`verification.attempted == true`), `verification.verdict == "NOT_DISPROVED"`,
+  and its target bound to a display unit target; a non-`PASS` run may honestly
+  carry `INCAPABLE` propositions because it claims no pass.
+- **Rust lane without a workspace scope lock → `undeclared`.** The bundle's
+  topic-neutral lock declares no subject target manifest; proposals stay
+  advisory and `verdict_authority_validate` has no `undeclared` mode, so any
+  canonical result under `undeclared` authority is refused fail-closed (the
+  operator must supply `scope-lock-path`). **Breaking change for existing
+  Rust-lane callers:** before this contract a `runtime-lane: rust-lane` run
+  without `scope-lock-path` returned `PASS` against the bundle lock; it now
+  fails closed with `verdict=UNKNOWN` and no canonical result. The only
+  remediation is supplying `scope-lock-path` — omitting `runtime-lane` does
+  **not** avoid the Rust lane, because a subject checkout containing
+  `Cargo.toml` auto-selects `rust-lane` (matching Core's `--project`
+  dispatch).
+
+**Fail-closed binding (post-write check).** After writing `diagnostic.json`
+and when a canonical `axiom.ci-result.v1` result is valid, the adapter runs
+`verdict_authority_validate` (`scripts/lib/ci_authority.sh`):
+
+- `scope-lock` requires: `diagnostic.runtimeLane == "rust-lane"`;
+  `diagnostic.verdictAuthority` schema/kind/role as above; `scopeLock.source ==
+  "workspace"` and the seeded scope-lock bytes sha256 equal both
+  `diagnostic.scopeLock.sha256` and `verdictAuthority.scopeLock.sha256`;
+  `diagnostic.proposals.sha256` and `subject.proposals.documentSha256` equal
+  the proposals bytes; `subject.proposals.overlaySpecRelPaths == []`;
+  `subjectStatus.matchesCurrent == true`; the lock declares a non-empty
+  `rust_targets` manifest; every `display.units[].targetSymbol` and every
+  proposition target is declared by the lock; every `display.propositions[]`
+  entry is `INCAPABLE` with a non-empty reason that is not
+  `MALFORMED_CLAIM_IR`, `attempted == false`, `verdict == null`; proposition
+  ids/count match the proposals document and `propositions.entries` equals
+  the CI display rollup verbatim; `display.schemaVersion ==
+  "rust-lane-display-v1"` with a non-empty unit array in the closed status set;
+  and under verdict `PASS`, `runOutcome.basis == "PROVEN"` and every unit is
+  `verified`.
+- `propositions` requires: diagnostic kind/role as above;
+  `runtimeLane != "rust-lane"`; `propositions.entries` equals the CI display
+  rollup verbatim; proposals digest binds both the result and the diagnostic;
+  display proposition ids match both the proposals document and
+  `subject.proposals` (with matching `propositionCount`); and under verdict
+  `PASS`, a non-empty `display.units`, every proposition `CAPABLE`, attempted,
+  `NOT_DISPROVED`, and every proposition target present in
+  `display.units[].targetSymbol`.
+- Any disagreement **fails closed**: the canonical `ci-result.json` is moved to
+  `ci-result.rejected.json`, both `verdict-authority.json` and
+  `diagnostic.json.verdictAuthority` are marked `valid=false` with the same
+  `rejectedReason`, `diagnostic.result.verdict` becomes `UNKNOWN`,
+  `result.canonicalCiResultValid=false`,
+  `result.verdictAuthorityBinding={valid:false,detail}`, `ci-result-path` is
+  empty, `adapter-error.txt` is written, and the adapter exits 1. A `PASS` is
+  never surfaced over an unattempted, `INCAPABLE`-on-proposition-authority, or
+  malformed proposition. A Rust-lane `PASS` without a canonical CI result
+  (legacy mode) is likewise refused.
+
+No Core change is required: Core v0.10.1 already projects the capability facts
+and verifies the scope lock's `rust_targets`; canonicalizing the fixture
+expression (`BIN(boEq,V(n:BV64),L(5))`, never bare `"true"`) was already merged
+in PR #32. The CI `rust-lane` job asserts the authority record, the scope-lock
+binding, the advisory capability facts (`CLAIM_LANE_NOT_EQUIPPED`,
+`attempted=false`, never `MALFORMED_CLAIM_IR`), and the absence of overlays.
 
 ## 2. Explicit non-contracts
 

@@ -59,7 +59,12 @@ inputs:
       before prove; otherwise a populated Nimble store. A subject with no
       lock and no populated store fails closed with the named
       AXIOM_REPLAY_DEP_PATHS diagnostic; a malformed lock or a staged-HEAD
-      mismatch fails closed and never builds a different closure.
+      mismatch fails closed and never builds a different closure. On
+      `rust-lane` with a workspace `scope-lock-path`, the scope lock's
+      `rust_targets` are the verification authority and the propositions
+      document is advisory (claim-form propositions are capability-only in
+      Core; recorded and bound fail-closed in
+      diagnostic.json.verdictAuthority).
     required: false
     default: ''
   scope-lock-path:
@@ -68,7 +73,10 @@ inputs:
       (data/verification_scope.lock format, schema v3). When set, the Action
       seeds this file verbatim into the state root at
       data/verification_scope.lock instead of the release bundle's
-      topic-neutral lock. Core remains the validator of the lock bytes.
+      topic-neutral lock. Core remains the validator of the lock bytes. On
+      `rust-lane`, the lock's `rust_targets` manifest is the declared
+      verification authority; the adapter records and binds it fail-closed
+      (diagnostic.json.verdictAuthority).
     required: false
     default: ''
   artifact-name:

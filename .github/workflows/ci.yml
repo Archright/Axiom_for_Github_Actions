@@ -51,11 +51,13 @@ jobs:
           echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  $dir/shellcheck.tar.gz" | sha256sum -c -
           tar -xzf "$dir/shellcheck.tar.gz" -C "$dir"
           "$dir/shellcheck-v0.12.0/shellcheck" -x -S warning \
-            scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_contract.sh \
+            scripts/run-axiom.sh scripts/lib/exit_projection.sh scripts/lib/ci_authority.sh \
+            scripts/lib/ci_contract.sh \
             scripts/lib/ci_diagnostics.sh scripts/lib/ci_capsule.sh \
             scripts/lib/ci_bundle.sh scripts/lib/ci_runtime.sh \
             scripts/lib/ci_replay.sh scripts/lib/ci_replay_closure.sh \
-            tests/test_exit_projection.sh tests/test_ci_diagnostics.sh \
+            tests/test_exit_projection.sh tests/test_ci_authority.sh \
+            tests/test_ci_diagnostics.sh \
             tests/test_ci_contract.sh tests/test_ci_capsule.sh \
             tests/test_ci_bundle.sh tests/test_ci_runtime.sh \
             tests/test_ci_replay.sh tests/test_ci_replay_closure.sh \
@@ -66,6 +68,7 @@ jobs:
           set -euo pipefail
           bash -n scripts/run-axiom.sh
           bash -n scripts/lib/exit_projection.sh
+          bash -n scripts/lib/ci_authority.sh
           bash -n scripts/lib/ci_contract.sh
           bash -n scripts/lib/ci_diagnostics.sh
           bash -n scripts/lib/ci_capsule.sh
@@ -74,6 +77,7 @@ jobs:
           bash -n scripts/lib/ci_replay.sh
           bash -n scripts/lib/ci_replay_closure.sh
           bash -n tests/test_exit_projection.sh
+          bash -n tests/test_ci_authority.sh
           bash -n tests/test_ci_diagnostics.sh
           bash -n tests/test_ci_contract.sh
           bash -n tests/test_ci_capsule.sh
@@ -87,6 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/test_exit_projection.sh
+          bash tests/test_ci_authority.sh
           bash tests/test_ci_diagnostics.sh
           bash tests/test_ci_contract.sh
           bash tests/test_ci_capsule.sh
@@ -220,6 +225,18 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # Verification authority (issue #29): this lane is proposition-driven.
+            # The propositions document is the authority; the record is projected
+            # verbatim from Core's display rollup and bound to the artifacts.
+            # shellcheck disable=SC1091
+            . scripts/lib/ci_authority.sh
+            jq -e '.verdictAuthority.schemaVersion == "axiom.github.verdict-authority.v1"
+                   and .verdictAuthority.kind == "propositions"
+                   and .verdictAuthority.proposalsRole == "authority"
+                   and .verdictAuthority.propositions.available == true' \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            verdict_authority_validate propositions "$CI_RESULT_PATH" \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" .axiom-ci/proposals.json
             # The published canonical claim-form fixture must classify as a
             # recognized capability fact, never MALFORMED_CLAIM_IR.
             jq -e '(((.display // .reportJson.display).propositions) // [])[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$REPORT_PATH" >/dev/null
@@ -416,6 +433,17 @@ jobs:
             jq -e '.subject.commit == "583f2c2e0bb005a82af40eed73d1dbb6ea798227"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.subjectBinding.claimRelation == "exact"' "$CI_RESULT_PATH" >/dev/null
+            # Verification authority (issue #29): the propositions document
+            # drives this lane; the verdict is attributed to it explicitly.
+            # shellcheck disable=SC1091
+            . scripts/lib/ci_authority.sh
+            jq -e '.verdictAuthority.schemaVersion == "axiom.github.verdict-authority.v1"
+                   and .verdictAuthority.kind == "propositions"
+                   and .verdictAuthority.proposalsRole == "authority"
+                   and .verdictAuthority.propositions.available == true' \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            verdict_authority_validate propositions "$CI_RESULT_PATH" \
+              "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" .axiom-ci/real-proposals.json
             jq -e '.display.units[0].adoptedSpecRef.specId == "SPEC-LIBP2P-TICKET-WAIT"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].capability.status == "CAPABLE"' "$CI_RESULT_PATH" >/dev/null
             jq -e '.display.propositions[0].verification.attempted == true' "$CI_RESULT_PATH" >/dev/null
@@ -675,6 +703,44 @@ jobs:
           ' "$CI_RESULT_PATH" >/dev/null
           jq -e '[.display.units[] | select(.targetSymbol == "subset_crate::checked_add_u8" and .status == "verified")] | length == 1' "$CI_RESULT_PATH" >/dev/null
           jq -e '.display.propositions[0].id == "rust-lane-1" and .display.propositions[0].capability.status == "INCAPABLE" and .display.propositions[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$CI_RESULT_PATH" >/dev/null
+          # Verification authority (issue #29): the scope lock is the authority
+          # and the propositions document is advisory. A claim-form proposition
+          # is capability-only in Core (it cannot drive a verdict), so it must
+          # stay a well-formed advisory INCAPABLE fact -- never
+          # MALFORMED_CLAIM_IR, never CAPABLE, never attempted -- while the
+          # verified unit and the scope-lock bytes stay bound. The binding is
+          # fail-closed in the adapter and re-asserted here.
+          jq -e '.subject.proposals.overlaySpecRelPaths == []' "$CI_RESULT_PATH" >/dev/null
+          jq -e '
+            (.display.propositions | length) > 0 and
+            all(.display.propositions[];
+              .capability.status == "INCAPABLE" and
+              (.capability.reason | type == "string" and length > 0) and
+              .capability.reason != "MALFORMED_CLAIM_IR" and
+              .verification.attempted == false and
+              .verification.verdict == null)
+          ' "$CI_RESULT_PATH" >/dev/null
+          jq -e --slurpfile lock .axiom-ci/rust-subject/data/verification_scope.lock '
+            ($lock[0].rust_targets | type == "array" and length > 0) and
+            (.display.units | type == "array" and length > 0) and
+            all(.display.units[];
+              . as $u | ($lock[0].rust_targets | map(.symbol) | index($u.targetSymbol)) != null)
+          ' "$CI_RESULT_PATH" >/dev/null
+          jq -e --arg sha "$lock_sha" '
+            .verdictAuthority.schemaVersion == "axiom.github.verdict-authority.v1" and
+            .verdictAuthority.kind == "scope-lock" and
+            .verdictAuthority.proposalsRole == "advisory" and
+            .verdictAuthority.scopeLock.source == "workspace" and
+            .verdictAuthority.scopeLock.sha256 == $sha and
+            .verdictAuthority.propositions.available == true and
+            .verdictAuthority.propositions.entries == [{
+              id: "rust-lane-1",
+              capabilityStatus: "INCAPABLE",
+              capabilityReason: "CLAIM_LANE_NOT_EQUIPPED",
+              attempted: false,
+              verdict: null
+            }]
+          ' "$diag/diagnostic.json" >/dev/null
           jq -e '.runtimeLane == "rust-lane"' "$diag/diagnostic.json" >/dev/null
           jq -e --arg sha "$lock_sha" '.scopeLock.source == "workspace" and .scopeLock.sha256 == $sha' "$diag/diagnostic.json" >/dev/null
           jq -e '.runtimeBootstrap.status == "ok" and .runtimeBootstrap.lane == "rust-lane"' "$diag/diagnostic.json" >/dev/null
@@ -683,6 +749,16 @@ jobs:
           for c in charon rustup lean; do
             jq -e --arg c "$c" '.components[] | select(.name == $c) | .checked == true and .ok == true and .status == "OK"' "$diag/runtime-preflight.json" >/dev/null
           done
+          # shellcheck disable=SC1091
+          . scripts/lib/ci_authority.sh
+          verdict_authority_validate scope-lock "$CI_RESULT_PATH" \
+            "$diag/diagnostic.json" "$diag/proposals.json" \
+            .axiom-ci/rust-subject/data/verification_scope.lock
+          grep -q 'incapable=\[rust-lane-1=CLAIM_LANE_NOT_EQUIPPED\]' "$diag/ax_prove.log"
+          if grep -q 'MALFORMED_CLAIM_IR' "$diag/ax_prove.log"; then
+            echo "::error::rust-lane proposition was classified MALFORMED_CLAIM_IR: $diag/ax_prove.log"
+            exit 1
+          fi
           grep -q '\[AXIOM\]\[rust-lane\] verified: subset_crate::checked_add_u8' "$diag/ax_prove.log"
           grep -q '\[AXIOM\]\[rust-lane\] done: verified=1/1 failed=0 unknown=0 error=0' "$diag/ax_prove.log"
           cert_path="$(sed -n 's/.*\[AXIOM\]\[rust-lane\] verified: subset_crate::checked_add_u8 → //p' "$diag/ax_prove.log" | head -1)"

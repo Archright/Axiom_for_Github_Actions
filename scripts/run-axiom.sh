@@ -16,6 +16,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/exit_projection.sh
 . "$SCRIPT_DIR/lib/exit_projection.sh"
+# shellcheck source=lib/ci_authority.sh
+. "$SCRIPT_DIR/lib/ci_authority.sh"
 # shellcheck source=lib/ci_contract.sh
 . "$SCRIPT_DIR/lib/ci_contract.sh"
 # shellcheck source=lib/ci_diagnostics.sh
@@ -236,6 +238,22 @@ if [[ "$SUBJECT_COMMIT" =~ ^[0-9a-f]{64}$ ]]; then
 fi
 [[ "$SUBJECT_COMMIT" =~ ^[0-9a-f]{40}$ ]] \
   || fail "subject checkout is not a git repository with a 40-hex HEAD commit"
+
+# Verification authority (issue #29): the rust-lane run verifies the
+# `rust_targets` declared by the scope lock; the propositions document is
+# subject-bound but advisory (claim-form propositions are capability-only
+# intake facts in Core and cannot drive a verdict). Every other lane is
+# proposition-driven. Recorded explicitly in diagnostic.json and the job
+# summary so a passing verdict cannot be attributed to an unattempted
+# proposition.
+VERDICT_AUTHORITY="$(verdict_authority_for_lane "$RUNTIME_LANE")"
+PROPOSALS_ROLE="$(proposals_role_for_authority "$VERDICT_AUTHORITY")"
+if [ "$VERDICT_AUTHORITY" = "scope-lock" ] && [ "$SCOPE_LOCK_SOURCE" != "workspace" ]; then
+  # rust-lane with the bundle's topic-neutral lock: no subject-declared
+  # target manifest exists, so the lane has no declared authority to run on.
+  VERDICT_AUTHORITY="undeclared"
+  PROPOSALS_ROLE="advisory"
+fi
 
 RUNNER_TEMP_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 WORK_ROOT="$RUNNER_TEMP_DIR/axiom-integration"
@@ -725,6 +743,26 @@ if [ "$CONTRACT_MODE" = "ci-result" ] \
   fi
 fi
 
+# --- 3a. Verification authority record (issue #29) ---------------------------
+# Core's runOutcome.verdict is the sole machine verdict, but the AUTHORITY it
+# came from is recorded explicitly and bound below: on the Rust lane
+# `ax prove --project` verifies the scope lock's `rust_targets`; claim-form
+# propositions are capability-only intake facts (Core contract §14) and never
+# drive a verdict. The capability entries are projected verbatim from Core's
+# validated display rollup (never recomputed). The binding check runs after
+# diagnostic.json is written and fails closed without a verdict.
+VERDICT_AUTHORITY_SUMMARY="$DIAG_DIR/verdict-authority.json"
+verdict_authority_record "$VERDICT_AUTHORITY" "$PROPOSALS_ROLE" \
+  "$SCOPE_LOCK_SOURCE" "$SCOPE_LOCK_SHA" "${CI_RESULT_PATH:-}" \
+  > "$VERDICT_AUTHORITY_SUMMARY" \
+  || fail "failed to write verdict-authority.json"
+if [ "$VERDICT_AUTHORITY" = "scope-lock" ] && [ "$VERDICT" = "PASS" ] \
+  && [ "$CI_RESULT_VALID" != "true" ]; then
+  # A PASS attributed to the scope-lock authority must come from a sealed
+  # canonical CI result; a legacy/exit-projected PASS has no bound display.
+  fail "scope-lock verdict authority requires a canonical axiom.ci-result.v1 result for PASS (contractMode=$CONTRACT_MODE, axExit=$AX_EXIT)"
+fi
+
 # --- 3b. Optional Core diagnostics -> GitHub annotations (P6) ----------------
 # Non-authority: annotation commands never change step/job outcome (the runner
 # AddIssue path leaves CommandResult untouched); the verdict and exit code stay
@@ -869,6 +907,7 @@ jq -n \
   --slurpfile diagnostics_summary "$DIAGNOSTICS_SUMMARY" \
   --slurpfile capsule_summary "$CAPSULE_SUMMARY" \
   --slurpfile bundle_summary "$BUNDLE_SUMMARY" \
+  --slurpfile verdict_authority_summary "$VERDICT_AUTHORITY_SUMMARY" \
   '{
     schemaVersion: "axiom.github.diagnostic.v1",
     axiomRelease: {
@@ -897,6 +936,7 @@ jq -n \
       source: $scope_lock_source,
       sha256: $scope_lock_sha256
     },
+    verdictAuthority: ($verdict_authority_summary[0] // null),
     result: {
       exitCode: ($exit_code | tonumber),
       verdict: $verdict,
@@ -912,6 +952,38 @@ jq -n \
   }' > "$DIAG_DIR/diagnostic.json" \
   || fail "failed to write diagnostic.json"
 
+# --- 3e. Verdict-authority binding (fail closed, no verdict) ------------------
+# The record was projected from Core's display rollup above; here it is bound
+# to the persisted diagnostic.json, ci-result.json, proposals bytes and the
+# seeded scope-lock bytes. Any disagreement fails closed without a verdict:
+# the canonical ci-result is retained only as ci-result.rejected.json, the
+# diagnostic result becomes UNKNOWN, and the adapter exits non-zero.
+if [ "$CI_RESULT_VALID" = "true" ]; then
+  AUTHORITY_SCOPE_LOCK="$STATE_DIR/data/verification_scope.lock"
+  if ! verdict_authority_validate "$VERDICT_AUTHORITY" "$CI_RESULT_PATH" \
+        "$DIAG_DIR/diagnostic.json" "$PROPOSALS_COPY" "$AUTHORITY_SCOPE_LOCK"; then
+    AUTHORITY_ERROR="$(verdict_authority_error_detail "$VERDICT_AUTHORITY")"
+    mv "$CI_RESULT_PATH" "$DIAG_DIR/ci-result.rejected.json" 2>/dev/null || true
+    CI_RESULT_PATH=""
+    CI_RESULT_VALID="false"
+    ACCOUNTING_BROKEN="true"
+    VERDICT="UNKNOWN"
+    # The standalone record must not stay valid-looking beside the rejected
+    # result: mark it rejected (valid=false + rejectedReason) exactly like the
+    # embedded diagnostic.json.verdictAuthority copy below.
+    verdict_authority_mark_rejected "$VERDICT_AUTHORITY_SUMMARY" "$AUTHORITY_ERROR" || true
+    jq --arg detail "$AUTHORITY_ERROR" '
+      .verdictAuthority.valid = false |
+      .verdictAuthority.rejectedReason = $detail |
+      .result.verdict = "UNKNOWN" |
+      .result.canonicalCiResultValid = false |
+      .result.verdictAuthorityBinding = {valid: false, detail: $detail}
+    ' "$DIAG_DIR/diagnostic.json" > "$DIAG_DIR/diagnostic.json.tmp" \
+      && mv "$DIAG_DIR/diagnostic.json.tmp" "$DIAG_DIR/diagnostic.json"
+    fail "$AUTHORITY_ERROR"
+  fi
+fi
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "## Axiom verification"
@@ -925,6 +997,9 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       echo "| runtime lane | \`$RUNTIME_LANE\` |"
     fi
     echo "| scope lock | \`$SCOPE_LOCK_SOURCE\` (\`$SCOPE_LOCK_SHA\`) |"
+    if [ -f "$VERDICT_AUTHORITY_SUMMARY" ]; then
+      verdict_authority_summary_rows "$DIAG_DIR/diagnostic.json" || true
+    fi
     echo "| proposals sha256 | \`$PROPOSALS_SHA\` |"
     echo "| ax prove exit code | \`$AX_EXIT\` |"
     if [ "$CI_RESULT_VALID" = "true" ]; then

@@ -1,0 +1,187 @@
+{
+  "schemaVersion": "axiom.github.diagnostic.v1",
+  "axiomRelease": {
+    "tag": "v0.10.1",
+    "tarball": "axiom-bundle-v0.10.1-linux-x86_64.tar.gz",
+    "tarballSha256": "8d1e2a590e37f502502c771a97da464736084478766f1b56b3b4a4083bc23d2c",
+    "manifestSha256": "838ecf6c7f013e89cdd0c62edbd867e26dfa3eff784346f6266c2298d14942ea",
+    "axSha256": "de9c497788c0107c0cc9deddcc0d6519319bf69864b7aee97df8e5e0e5caeb88",
+    "sourceCommit": "f47218c3e7749cd83b67dbb4ec5bc9e23964b33e",
+    "runtimeContractSha256": "e64a08a30101d1b7f644c0f5f615dd57b97ae7a5158db3061e92ad6e050f5f8a",
+    "evidenceVerifierSha256": "9624101b1822785b2517b435fac7b40cdb39d75afde544aebc6362276b8ba5cc",
+    "verifierBuildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff"
+  },
+  "subject": {
+    "repository": "Archright/Axiom_for_Github_Actions",
+    "commit": "c24d042c4cf7321098cb6817da19b2b518104985",
+    "bindingMode": "execution-bound"
+  },
+  "proposals": {
+    "path": ".axiom-ci/rust-proposals.json",
+    "sha256": "ec3539f05d0955ed5527c1e1517d09758e3d72aad143fd742c1c63e3f264f2b1"
+  },
+  "runtimeLane": "rust-lane",
+  "scopeLock": {
+    "source": "workspace",
+    "sha256": "d3e50f28952da86fd5661b650889c910debbebdac0edb1afca7efc8fcf5d08db"
+  },
+  "result": {
+    "exitCode": 0,
+    "verdict": "PASS",
+    "contractMode": "ci-result",
+    "canonicalCiResultValid": true
+  },
+  "statePersisted": true,
+  "runtimeBootstrap": {
+    "schemaVersion": "axiom.github.runtime-bootstrap.v1",
+    "status": "ok",
+    "detail": "",
+    "contractSha256": "e64a08a30101d1b7f644c0f5f615dd57b97ae7a5158db3061e92ad6e050f5f8a",
+    "lane": "rust-lane",
+    "provisionedCount": 6,
+    "componentCount": 8,
+    "runtimeDir": "/home/runner/work/_temp/axiom-integration/runtime/runtime-env.sh",
+    "components": [
+      {
+        "name": "nim",
+        "requirement": "CONDITIONAL",
+        "action": "skipped",
+        "reason": "conditional lane not selected by adapter"
+      },
+      {
+        "name": "z3",
+        "requirement": "REQUIRED",
+        "action": "provisioned",
+        "reason": "pinned z3 extracted; AXIOM_Z3_PATH exported",
+        "source": "https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/z3-extract/z3-4.13.3-x64-glibc-2.35/bin/z3"
+      },
+      {
+        "name": "git",
+        "requirement": "REQUIRED",
+        "action": "present",
+        "reason": "git found on PATH"
+      },
+      {
+        "name": "libpcre3",
+        "requirement": "REQUIRED",
+        "action": "provisioned",
+        "reason": "pinned libpcre3 materialized into /usr/lib/x86_64-linux-gnu and ldconfig refreshed",
+        "source": "https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb"
+      },
+      {
+        "name": "lean",
+        "requirement": "CONDITIONAL",
+        "action": "provisioned",
+        "reason": "pinned elan installed leanprover/lean4:v4.33.0 into isolated ELAN_HOME; ELAN_HOME exported",
+        "source": "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/elan/bin/lake",
+        "version": "4.33.0"
+      },
+      {
+        "name": "charon",
+        "requirement": "CONDITIONAL",
+        "action": "provisioned",
+        "reason": "pinned charon + charon-driver extracted; identity verified; AXIOM_CHARON_BIN exported",
+        "source": "https://github.com/Archright/Axiom/releases/download/supply-pins-charon-0.1.281-79801650/charon-0.1.281-79801650-linux-x86_64.tar.gz",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/charon-bin/charon",
+        "identity": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+      },
+      {
+        "name": "rustup",
+        "requirement": "CONDITIONAL",
+        "action": "provisioned",
+        "reason": "pinned rustup-init installed isolated toolchain nightly-2026-09-17 with rustc-dev/llvm-tools/rust-src; RUSTUP_HOME/CARGO_HOME exported",
+        "source": "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init",
+        "path": "/home/runner/work/_temp/axiom-integration/runtime/cargo/bin/rustup",
+        "toolchain": "nightly-2026-09-17"
+      }
+    ]
+  },
+  "diagnostics": {
+    "present": true,
+    "valid": true,
+    "totalCount": 1,
+    "itemsCount": 1,
+    "annotationCount": 1,
+    "omittedCount": 0,
+    "emittedBySeverity": {
+      "error": 0,
+      "warning": 0,
+      "notice": 1
+    },
+    "omittedBySeverity": {
+      "error": 0,
+      "warning": 0,
+      "notice": 0
+    }
+  },
+  "capsule": {
+    "optIn": false,
+    "supported": true,
+    "attempted": false,
+    "status": "not-attempted",
+    "capsulePath": "",
+    "export": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null,
+      "detail": null
+    },
+    "verify": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null,
+      "detail": null,
+      "capsuleIntegrity": null,
+      "claimStatus": null,
+      "assessmentCompleteness": null,
+      "claimAssessments": null,
+      "provenanceAnchorStatus": null
+    }
+  },
+  "bundle": {
+    "optIn": false,
+    "supported": true,
+    "attempted": false,
+    "status": "not-attempted",
+    "bundlePath": "",
+    "verifier": {
+      "sha256": "9624101b1822785b2517b435fac7b40cdb39d75afde544aebc6362276b8ba5cc",
+      "buildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff"
+    },
+    "canonicalExport": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null,
+      "certificateSetDigest": null,
+      "certificateCount": null
+    },
+    "canonicalExportVerification": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "verdict": null
+    },
+    "export": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "detail": null
+    },
+    "verify": {
+      "present": false,
+      "valid": false,
+      "exitCode": null,
+      "evidenceDigest": null,
+      "provenanceDigest": null,
+      "bundleDigest": null,
+      "certCount": null,
+      "requiredLegs": null,
+      "legs": null
+    }
+  }
+}

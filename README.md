@@ -17,10 +17,11 @@ The repository contains:
 
 - `action.yml` — a Composite Action entry point.
 - `scripts/run-axiom.sh` — the verification/execution wrapper, with pure
-  `scripts/lib/exit_projection.sh`, `scripts/lib/ci_contract.sh`,
-  `scripts/lib/ci_diagnostics.sh`, `scripts/lib/ci_capsule.sh`,
-  `scripts/lib/ci_bundle.sh`, `scripts/lib/ci_runtime.sh`, and
-  `scripts/lib/ci_replay.sh` libraries and `scripts/validate.sh` local checks.
+  `scripts/lib/exit_projection.sh`, `scripts/lib/ci_authority.sh`,
+  `scripts/lib/ci_contract.sh`, `scripts/lib/ci_diagnostics.sh`,
+  `scripts/lib/ci_capsule.sh`, `scripts/lib/ci_bundle.sh`,
+  `scripts/lib/ci_runtime.sh`, and `scripts/lib/ci_replay.sh` libraries and
+  `scripts/validate.sh` local checks.
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
@@ -71,8 +72,8 @@ full-length commit SHAs).
 | `proposals-path` | Workspace-relative path to an Axiom proposals JSON document (schema v2). |
 | `subject-path` | Optional workspace-relative path to the subject checkout (default: workspace root). Must be a SHA-1 checkout (40-hex HEAD). |
 | `subject-repository` | Optional authoritative subject repository slug (default: `github.repository`). Set when the subject is a different repository than the caller. |
-| `runtime-lane` | Optional Core runtime lane passed to `ax version --preflight --lane <lane>` and used to select the CONDITIONAL components the contract declares for it. Allowed: empty (default) or `rust-lane`. Empty selects `rust-lane` automatically when the subject checkout contains `Cargo.toml` (matching Core's `--project` dispatch). When a proposal selects a verified-bundle spec that stamps a replay harness, the adapter also selects the contract lane for the `nim` component automatically (contract-derived, no hardcoded spec id) and resolves replay dependency roots before prove: `AXIOM_REPLAY_DEP_PATHS` override (wins wholesale), else the closure derived from the subject lock (`nix/libp2p.lock` / `nimble.lock` / `Cargo.lock`, staged at pinned 40-hex revisions and verified), else a populated Nimble store; no lock and no store fails closed with the named diagnostic. |
-| `scope-lock-path` | Optional workspace-relative path to a customer verification scope lock (`data/verification_scope.lock` schema v3). When set, the file is seeded verbatim into the state root at `data/verification_scope.lock` instead of the bundle's topic-neutral lock. Core remains the validator. |
+| `runtime-lane` | Optional Core runtime lane passed to `ax version --preflight --lane <lane>` and used to select the CONDITIONAL components the contract declares for it. Allowed: empty (default) or `rust-lane`. Empty selects `rust-lane` automatically when the subject checkout contains `Cargo.toml` (matching Core's `--project` dispatch). When a proposal selects a verified-bundle spec that stamps a replay harness, the adapter also selects the contract lane for the `nim` component automatically (contract-derived, no hardcoded spec id) and resolves replay dependency roots before prove: `AXIOM_REPLAY_DEP_PATHS` override (wins wholesale), else the closure derived from the subject lock (`nix/libp2p.lock` / `nimble.lock` / `Cargo.lock`, staged at pinned 40-hex revisions and verified), else a populated Nimble store; no lock and no store fails closed with the named diagnostic. On `rust-lane` with a workspace `scope-lock-path`, the scope lock is the verification authority and `proposals-path` is advisory (see "Verification authority" below and `docs/integration-contract.md` §1.6.4). |
+| `scope-lock-path` | Optional workspace-relative path to a customer verification scope lock (`data/verification_scope.lock` schema v3). When set, the file is seeded verbatim into the state root at `data/verification_scope.lock` instead of the bundle's topic-neutral lock. Core remains the validator. On `rust-lane`, its `rust_targets` manifest is the declared verification authority; the adapter records and binds that authority fail-closed (`diagnostic.json.verdictAuthority`). |
 | `artifact-name` | Name of the uploaded Axiom CI Diagnostic Artifact. |
 | `capsule-followup` | Opt-in for the optional Core evidence-capsule follow-up (default `false`). Set to `true` to run `ax cert capsule-export` and, only on export PASS, `ax cert capsule-verify --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
 | `bundle-followup` | Opt-in for the optional Core Evidence Bundle v2 follow-up (default `false`, v0.9.0+). Set to `true` to run `ax cert export --json`, `ax cert verify-export --json`, `evidence-verify export --canonical-export <dir>`, and `evidence-verify verify <bundle> --profile core --json` after an in-contract prove run. Non-authority; never changes `verdict` or `exit-code`. |
@@ -123,6 +124,73 @@ If any step of that contract fails (preflight not READY, invalid or mismatched
 `ci-result` document, exit/verdict contradiction), the Action fails closed with
 `verdict=UNKNOWN` or Core's own refusal projection; it never upgrades the
 outcome to success.
+
+### Verification authority: scope lock vs propositions (issue #29)
+
+`runOutcome.verdict` from Core's canonical `axiom.ci-result.v1` result remains
+the sole machine verdict, but the **authority** behind it is explicit and
+fail-closed. The adapter writes a `verdictAuthority` record
+(`axiom.github.verdict-authority.v1`) into `diagnostic.json` and the standalone
+`verdict-authority.json` of the diagnostic artifact.
+
+- **Rust lane (`runtime-lane: rust-lane`, or auto-selected for a Cargo
+  subject) with a workspace `scope-lock-path`:** authority is **`scope-lock`**
+  and the propositions document is **advisory**. `ax prove --project` verifies
+  the `rust_targets` declared by the scope lock (here
+  `subset_crate::checked_add_u8` from `axiom.specs.json`). Claim-form
+  propositions (`logic: "axiom-ir-v1"`, `"axiom-claim-ir-v1"`, or
+  `"axiom-claim-ir-v2"`) are capability-only intake facts in Core
+  (`docs/spec/byo_agent_proposition_contract.md` §14): they install no overlay
+  and cannot yield `PROVED`/`DISPROVED`, so a schema-valid claim-form
+  proposition honestly reports `INCAPABLE{CLAIM_LANE_NOT_EQUIPPED}`,
+  `attempted=false`, `verdict=null`. It is never `MALFORMED_CLAIM_IR`.
+- **Other lanes (`smoke`, `real-subject`, pinned consumer):** authority is
+  **`propositions`** and the proposals document is authoritative. A `PASS`
+  requires every proposition to be `CAPABLE`, attempted, `NOT_DISPROVED`, and
+  bound to a display unit target; a non-`PASS` run may honestly carry
+  `INCAPABLE` propositions because it claims no pass.
+- **Rust lane without a workspace scope lock:** authority is **`undeclared`**
+  (the bundle's topic-neutral lock declares no subject target manifest);
+  proposals remain advisory and any canonical result is refused fail-closed
+  (supply `scope-lock-path`). **Breaking change:** a `runtime-lane: rust-lane`
+  run without `scope-lock-path` previously returned `PASS` against the bundle
+  lock and now fails closed with `verdict=UNKNOWN` and no canonical result.
+  The only remediation is supplying `scope-lock-path`; omitting `runtime-lane`
+  does not avoid the Rust lane because a subject checkout containing
+  `Cargo.toml` auto-selects `rust-lane`.
+
+Why not force `CAPABLE`/`attempted=true` on the Rust-lane fixture as issue #29
+suggested? The Rust-lane verdict is produced by the scope lock + Core's
+`rust-lane` projection, not by the claim-form proposition. The fixture already
+demonstrates the advisory proposition path (`CLAIM_LANE_NOT_EQUIPPED`,
+`attempted=false`) and is asserted as such; asserting `CAPABLE` there would
+require a different Core verification lane (`axiom-claim-ir-v2`) that is not
+the scope-lock proof. The workflow job `rust-lane` therefore asserts the
+scope-lock authority binding, not a proposition-driven verdict.
+
+Fail-closed binding (`scripts/lib/ci_authority.sh`, invoked by
+`scripts/run-axiom.sh` after writing `diagnostic.json`):
+
+- Under `scope-lock`: rejects any `MALFORMED_CLAIM_IR` proposition, any
+  `CAPABLE`/attempted/verdict-carrying proposition, any installed overlay
+  (`overlaySpecRelPaths != []`), a stale subject, a scope-lock or proposals
+  digest mismatch, a lock with no `rust_targets`, a display unit or proposition
+  target not declared by the lock, a non-verified unit under `PASS`, or `PASS`
+  without `basis: PROVEN`.
+- Under `propositions`: rejects `PASS` when any proposition is not `CAPABLE`,
+  not attempted, not `NOT_DISPROVED`, or not bound to a display unit target;
+  also rejects a diagnostic record that disagrees with Core's display rollup.
+- On any failure the adapter moves the canonical result to
+  `ci-result.rejected.json`, marks both `verdict-authority.json` and
+  `diagnostic.json.verdictAuthority` as `valid=false` with the same
+  `rejectedReason`, sets `verdict=UNKNOWN`, `canonicalCiResultValid=false`
+  plus `result.verdictAuthorityBinding`, writes `adapter-error.txt`, and exits
+  non-zero (`ci-result-path` empty, no `PASS` surfaced).
+
+The record is projected verbatim from Core's validated
+`display.propositions[]` rollup (never recomputed), so the capability/reason/
+attempted/verdict shown in `diagnostic.json` is what Core reported. A record
+with `valid: false` (or a `rejectedReason`) can never re-validate.
 
 ### Core diagnostics → GitHub annotations (v0.7.3+)
 
@@ -537,6 +605,7 @@ action.yml
 scripts/run-axiom.sh
 scripts/validate.sh
 scripts/lib/exit_projection.sh
+scripts/lib/ci_authority.sh
 scripts/lib/ci_contract.sh
 scripts/lib/ci_diagnostics.sh
 scripts/lib/ci_capsule.sh
@@ -545,6 +614,7 @@ scripts/lib/ci_runtime.sh
 scripts/lib/ci_replay.sh
 scripts/lib/ci_replay_closure.sh
 tests/test_exit_projection.sh
+tests/test_ci_authority.sh
 tests/test_ci_diagnostics.sh
 tests/test_ci_contract.sh
 tests/test_ci_capsule.sh

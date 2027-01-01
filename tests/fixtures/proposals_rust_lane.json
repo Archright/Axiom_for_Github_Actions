@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "Archright/Axiom_for_Github_Actions",
+    "commit": "c24d042c4cf7321098cb6817da19b2b518104985"
+  },
+  "agent": {
+    "id": "axiom-ci-rust-lane",
+    "version": "0.1.0"
+  },
+  "propositions": [
+    {
+      "id": "rust-lane-1",
+      "target": "subset_crate::checked_add_u8",
+      "logic": "axiom-ir-v1",
+      "expression": "BIN(boEq,V(n:BV64),L(5))",
+      "explanation": "rust-lane CI fixture; the scope lock and axiom.specs.json carry the declared spec"
+    }
+  ]
+}

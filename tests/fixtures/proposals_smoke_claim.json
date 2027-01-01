@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "Archright/Axiom_for_Github_Actions",
+    "commit": "99a13488394bb70c15abf5948face6758f3bb624"
+  },
+  "agent": {
+    "id": "axiom-ci-smoke",
+    "version": "0.1.0"
+  },
+  "propositions": [
+    {
+      "id": "smoke-1",
+      "target": "smoke::smoke",
+      "logic": "axiom-ir-v1",
+      "expression": "BIN(boEq,V(n:BV64),L(5))"
+    }
+  ]
+}

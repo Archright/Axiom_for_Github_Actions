@@ -1,0 +1,176 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.10.1",
+    "binarySha256": "de9c497788c0107c0cc9deddcc0d6519319bf69864b7aee97df8e5e0e5caeb88"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "33342f04d0eab4329cbbe43ab37f6083bb601d0d2269f8ba1dbd4404a6c21e6b"
+  },
+  "subject": {
+    "repository": "iftech/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+    "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1",
+    "declared": {
+      "repository": "iftech/nim-libp2p",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+      },
+      "measured": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+        "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "da3af6ae4574b3dabcbe8d8f491ea681ae8dbce1cd778dc09f77e08318780edd",
+      "agent": {
+        "id": "axiom-ci-real-subject",
+        "version": "0.1.0"
+      },
+      "declaredSubject": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+      },
+      "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+      "propositionCount": 1,
+      "propositions": [
+        {
+          "id": "tw-1",
+          "form": "lane",
+          "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+          "specId": "SPEC-LIBP2P-TICKET-WAIT"
+        }
+      ],
+      "overlaySpecRelPaths": [
+        "nim_libp2p_ticket_wait_truncation.json"
+      ]
+    }
+  },
+  "runOutcome": {
+    "verdict": "FAIL",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": false,
+    "verificationComplete": false,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "78803542edc5ca41604334e12c24f02407cdca8a87e2a2552a1f1ce9ffd9c1b8",
+    "executionConfigDigest": "0bfd82ad7d3f45ac20c7be2924b5829309ad088d03793bf26a4697a84bf183b6",
+    "toolchainIdentity": "nim-2.2.10|lean-4.33.0|z3-4.13.3|int64bit|linux-amd64|div=lean-floor/nim-trunc/coincident-nonneg-domain|rem=lean-emod/nim-mod/coincident-nonneg-dividend-domain|modelprofile=d2c44f569ef61e349a915582c4237b1b747df4d30a4701712178655bdd5bc44e/no-overflow-obligations/coincident-checked-wrap-domain",
+    "executionEpoch": "ce7b1983e627935680a2b7166001a3a0a2a79b1301ee85d66b3d1fb04fb250a0",
+    "verifierBuildId": "072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+      "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1"
+    }
+  },
+  "exit": {
+    "axis": "BLOCK",
+    "exitCode": 1
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [
+      {
+        "targetSymbol": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "adoptedSpecRef": {
+          "specId": "SPEC-LIBP2P-TICKET-WAIT",
+          "specRelPath": "nim_libp2p_ticket_wait_truncation.json"
+        },
+        "ruleJudgment": "Axiom-Defined Rule Violated",
+        "bugAttribution": "Unknown",
+        "propositionVerdict": "DISPROVED",
+        "requirementSourceStatus": "unknown",
+        "uncertaintyKinds": [],
+        "machineStates": [
+          "FAIL",
+          "NONE"
+        ],
+        "groundsRefs": [],
+        "groundsValidation": "grounds: absent; grounds: absent",
+        "displayInputDigest": "3ff0fcc58eab6930a45ba352c059b4618233e81e2f08316660d8e77496067c27",
+        "displayInputDigestPurpose": "provenance-trace-only — not a verdict legitimacy proof"
+      }
+    ],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "tw-1",
+        "capability": {
+          "status": "CAPABLE"
+        },
+        "verification": {
+          "attempted": true,
+          "verdict": "DISPROVED"
+        }
+      }
+    ]
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "da3af6ae4574b3dabcbe8d8f491ea681ae8dbce1cd778dc09f77e08318780edd",
+    "agent": {
+      "id": "axiom-ci-real-subject",
+      "version": "0.1.0"
+    },
+    "declaredSubject": {
+      "repository": "iftech/nim-libp2p",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+    },
+    "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+    "propositionCount": 1,
+    "propositions": [
+      {
+        "id": "tw-1",
+        "form": "lane",
+        "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "specId": "SPEC-LIBP2P-TICKET-WAIT"
+      }
+    ],
+    "overlaySpecRelPaths": [
+      "nim_libp2p_ticket_wait_truncation.json"
+    ]
+  },
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "code": "unit.disproved",
+        "severity": "error",
+        "message": "Axiom unit libp2p/protocols/kademlia/protobuf.nim::toBytes: disproof established (run verdict FAIL; claimOutcome=clDisproved, rowStatus=failed, machineEstablished=true)",
+        "location": {
+          "file": "libp2p/protocols/kademlia/protobuf.nim",
+          "line": 177,
+          "endLine": 188,
+          "symbol": "toBytes",
+          "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+        }
+      }
+    ]
+  }
+}
