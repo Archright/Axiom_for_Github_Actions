@@ -559,6 +559,54 @@ the contract's replay lane when a replay-stamping spec is selected) before
   and Pinned Consumer run
   https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/52882395628 — green.
 
+### Verified end-to-end on v0.10.3 (GitHub-hosted `ubuntu-24.04`)
+
+- **Official release**: https://github.com/Archright/Axiom/releases/tag/v0.10.3 — immutable,
+  author `axiom-release-authority[bot]`, published 2027-01-01T03:20:39Z, tag peel
+  `03f0c117f2eb8aa26f6bd0b465f7a7bfde3eb2e0`, release-ship run
+  https://github.com/Archright/Axiom/actions/runs/53080407663 success. Assets:
+  `axiom-bundle-v0.10.3-linux-x86_64.tar.gz` sha256 `922f1459...`, `manifest.json` sha256
+  `96a3eb97...`, attestation subject sha256 `922f1459...`; manifest fields:
+  `binarySha256=189cc9f2...`, `evidenceVerifierSha256=78788d32...`,
+  `runtimeContractSha256=86b8c3a4...`, `proofsPayloadSha256=2cae0730...`.
+- **Pin PR**: https://github.com/Archright/Axiom_for_Github_Actions/pull/38 (head `82b3966`,
+  merged as `8cd3e68a5b7b67f278271de259cfacdd680c9648aea59bebf7fe6bd84d137b00`): CI run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53083564418 — Static
+  validation, Smoke run pinned Axiom release, Real public SHA-1 subject verification, Rust lane
+  pinned Axiom release all success. Artifacts from that run:
+  - `axiom-diagnostic-rust-lane`: `axiomRelease={tag: v0.10.3, manifestSha256: 96a3eb97...,
+    tarballSha256: 922f1459...}`; `runOutcome={verdict: PASS, basis: PROVEN, gateVerdict: PASS}`;
+    `verdictAuthority={valid: true, kind: scope-lock, proposalsRole: advisory, scopeLock: {source:
+    workspace, sha256: 91d50efc...}, entries: [{id: rust-lane-1, capabilityStatus: INCAPABLE,
+    capabilityReason: CLAIM_LANE_NOT_EQUIPPED, attempted: false, verdict: null}]}`; bundle
+    verifier sha256 `78788d32...`; `ax v0.10.3`; unit `subset_crate::checked_add_u8` verified.
+  - `axiom-diagnostic-real-subject`: `axiomRelease.tag=v0.10.3`; `runOutcome={verdict: FAIL,
+    basis: DISPROVED, gateVerdict: FAIL, differential: "defect-sat/control-unsat"}`;
+    `verdictAuthority={valid: true, kind: propositions, proposalsRole: authority, entries:
+    [{id: tw-1, capabilityStatus: CAPABLE, attempted: true, verdict: DISPROVED}]}`; replay
+    `dependencyRoots.source=subject-lock`; capsule produced.
+  - `axiom-diagnostic-smoke`: `runOutcome={verdict: INCONCLUSIVE, basis: NONE}`;
+    `verdictAuthority={valid: true, kind: propositions, proposalsRole: authority, entries:
+    [{id: smoke-1, capabilityStatus: INCAPABLE, capabilityReason: CLAIM_LANE_NOT_EQUIPPED,
+    attempted: false, verdict: null}]}`; bundle verifier sha256 `78788d32...`.
+- **Post-merge `main` `8cd3e68`**: CI run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53083796264 (all four jobs)
+  and Pinned Consumer run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53083796359 — green. The
+  Pinned Consumer pins this Action at `df632726ac1a37ab7a402ab7bea905c899000f0a06857b6644c3eda88ae8813c`
+  (PR #33/#34 adapter) and runs it against `axiom-release-tag: v0.10.3`; its artifact
+  `axiom-diagnostic-pinned` records `axiomRelease={tag: v0.10.3, manifestSha256: 96a3eb97...,
+  tarballSha256: 922f1459...}`, `runOutcome={verdict: INCONCLUSIVE, basis: NONE}`,
+  `verdictAuthority={valid: true, kind: propositions, proposalsRole: authority, entries:
+  [{id: pinned-1, capabilityStatus: INCAPABLE, capabilityReason: CLAIM_LANE_NOT_EQUIPPED,
+  attempted: false, verdict: null}]}`, bundle verifier sha256 `78788d32...`, capsule and bundle
+  `not-produced`.
+- **Basis vocabulary**: Core v0.10.3 adds `SPEC_INJECTION` to the closed `RunVerdictBasis` enum
+  (FAIL-only: a differential control carrier was SAT). `scripts/lib/ci_contract.sh` accepts
+  `FAIL` with `DISPROVED`/`SPEC_INJECTION`/`NONE`; the drift guard in
+  `tests/test_ci_contract.sh` compares against the vendored v0.10.3 enum manifest
+  (`tests/fixtures/core_run_verdict_basis_v0.10.3.json`).
+
 ## What this Action does not do
 
 - It does **not** implement a GitHub App, a SaaS service, a dashboard, or a server. It
