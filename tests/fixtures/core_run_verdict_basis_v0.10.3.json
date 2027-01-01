@@ -1,16 +1,17 @@
 {
   "schemaVersion": "axiom.core-basis-vocabulary.v1",
   "sourceRepository": "Archright/Axiom",
-  "sourceReleaseTag": "v0.10.2",
-  "sourceCommit": "b80f7c33a29753576b9927bdacba7ee13aff5d3f",
+  "sourceReleaseTag": "v0.10.3",
+  "sourceCommit": "03f0c117f2eb8aa26f6bd0b465f7a7bfde3eb2e0",
   "sourcePath": "src/verification/accounting/run_accounting.nim",
-  "sourceFileSha256": "72d6bc74a1f54b909c36a147b50caa7f1bf8d2b467ad565d00e9f41443d5048c",
+  "sourceFileSha256": "0c8cf66b80d4c5d32b532275bc0e2762e49bc71e05277f13e151f10d23d05441",
   "enumName": "RunVerdictBasis",
   "values": [
     "NONE",
     "PROVEN",
     "NO_OBLIGATION",
     "REUSED",
-    "DISPROVED"
+    "DISPROVED",
+    "SPEC_INJECTION"
   ]
 }

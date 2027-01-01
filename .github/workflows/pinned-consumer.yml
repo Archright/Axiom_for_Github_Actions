@@ -65,13 +65,14 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        # Pinned to the v0.10.1 consumer commit (full 64-hex SHA-256 repo commit):
-        # the prior v0.9.1-era pin predates manifest-driven runtime bootstrap
-        # (libpcre3/z3) and cannot start the v0.10.1 ax binary on a fresh runner.
-        uses: Archright/Axiom_for_Github_Actions@216dda6cd74b76b68874c278e8131a4a45d2b47adb14dc6b901a2b9124317afd
+        # Pinned to the adapter main commit after PR #33/#34 (verification
+        # authority binding + subject-lock replay closure; full 64-hex SHA-256
+        # repo commit). The prior pin predated v0.10.3's SPEC_INJECTION basis
+        # vocabulary and the authority/replay-closure adapter behavior.
+        uses: Archright/Axiom_for_Github_Actions@df632726ac1a37ab7a402ab7bea905c899000f0a06857b6644c3eda88ae8813c
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.2
+          axiom-release-tag: v0.10.3
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
@@ -148,8 +149,8 @@ jobs:
             test "$DIAG_OMITTED" = "0"
             # P4 A2 optional evidence capsule (opt-in true, non-authority):
             # the pinned action (opt-in consumer) must emit the capsule summary
-            # and report the honest `not-produced` outcome on official v0.10.2,
-            # with verdict/exit above unchanged. The official v0.10.2 bundle
+            # and report the honest `not-produced` outcome on official v0.10.3,
+            # with verdict/exit above unchanged. The official v0.10.3 bundle
             # carries the capsule policy bytes, so the refusal is about replay
             # evidence (the smoke fixture has no replay-confirmed disproof and
             # the hosted runner provisions no Nim replay toolchain); every
@@ -172,13 +173,13 @@ jobs:
             # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
             # non-authority. The pinned action (P4 B3 consumer) must emit the
             # bundle summary and report the honest `not-produced` outcome on
-            # official v0.10.2: the smoke fixture has no sealed canonicalEvidence
+            # official v0.10.3: the smoke fixture has no sealed canonicalEvidence
             # rows, so the canonical export is not attempted and the verify
             # step never runs. Every bundle output stays empty and verdict/exit
             # above remain unchanged.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "0d32f22b6f6cf4350e81f3bed214bd56bcb8cfa93f5ccedd765dbbe3328ae969"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "78788d32f778408396b46d3c23ee5f4333e1a6f39f7daa3e2c5229024ff3c8ef"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"

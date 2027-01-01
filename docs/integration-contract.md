@@ -367,11 +367,14 @@ Activated only when the verified release manifest carries a 64-hex
      matches the checked-out commit/tree (`axiom.run-subject.v1`);
    - closed verdict vocabulary (`PASS`/`FAIL`/`BLOCKED`/`INCONCLUSIVE`) with
      closed verdict->`basis` coupling: `PASS` accepts `PROVEN`/`REUSED`/
-     `NO_OBLIGATION`, `FAIL` accepts `DISPROVED`/`NONE` (`DISPROVED` is the
-     v0.10.2+ replay-confirmed proof-level `FAIL` basis; `NONE` is `FAIL`
-     without established disproof evidence), and `BLOCKED`/`INCONCLUSIVE`
-     accept only `NONE`; `gateVerdict` consistent with verdict, boolean
-     completeness fields, array `reuseConditions`, object `executionIdentity`,
+     `NO_OBLIGATION`, `FAIL` accepts `DISPROVED`/`SPEC_INJECTION`/`NONE`
+     (`DISPROVED` is the v0.10.2+ replay-confirmed proof-level `FAIL` basis;
+     `SPEC_INJECTION` is the v0.10.3+ fail-closed `FAIL` basis when a
+     differential control carrier was SAT — the indictment is the spec
+     injection, not the subject; `NONE` is `FAIL` without established disproof
+     evidence), and `BLOCKED`/`INCONCLUSIVE` accept only `NONE`; `gateVerdict`
+     consistent with verdict, boolean completeness fields, array
+     `reuseConditions`, object `executionIdentity`,
      `exit.exitCode` 0/1 consistent with verdict, and `exit.axis` consistent
      with `exitCode`;
    - `ax report --ci-result` exit equals `ax prove` exit; exit 0 implies

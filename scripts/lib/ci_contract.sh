@@ -9,15 +9,17 @@
 
 # Closed coupling between Core's runOutcome.verdict and runOutcome.basis.
 #
-# Derived from Axiom Core v0.10.2 src/verification/accounting/run_accounting.nim
+# Derived from Axiom Core v0.10.3 src/verification/accounting/run_accounting.nim
 # (RunVerdictBasis): PASS carries PROVEN/REUSED/NO_OBLIGATION, a proof-level
-# FAIL carries DISPROVED (NONE for a FAIL without established disproof
-# evidence), and BLOCKED/INCONCLUSIVE carry NONE. The drift guard in
-# tests/test_ci_contract.sh compares the union of these allowed basis values
-# with the vendored Core vocabulary manifest
-# tests/fixtures/core_run_verdict_basis_v0.10.2.json; an enum addition fails
+# FAIL carries DISPROVED or SPEC_INJECTION (NONE for a FAIL without established
+# disproof evidence), and BLOCKED/INCONCLUSIVE carry NONE. SPEC_INJECTION
+# (v0.10.3+, #1760/#1781) is the fail-closed FAIL basis when a differential
+# control carrier was SAT: the indictment is the spec injection, not the
+# subject. The drift guard in tests/test_ci_contract.sh compares the union of
+# these allowed basis values with the vendored Core vocabulary manifest
+# tests/fixtures/core_run_verdict_basis_v0.10.3.json; an enum addition fails
 # closed until the validator and manifest are updated together.
-CI_RESULT_BASIS_BY_VERDICT='{"PASS":["PROVEN","REUSED","NO_OBLIGATION"],"FAIL":["DISPROVED","NONE"],"BLOCKED":["NONE"],"INCONCLUSIVE":["NONE"]}'
+CI_RESULT_BASIS_BY_VERDICT='{"PASS":["PROVEN","REUSED","NO_OBLIGATION"],"FAIL":["DISPROVED","SPEC_INJECTION","NONE"],"BLOCKED":["NONE"],"INCONCLUSIVE":["NONE"]}'
 
 # ci_result_basis_reason <file>
 # Prints a named reason when runOutcome.verdict/basis is outside the closed

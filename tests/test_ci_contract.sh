@@ -159,8 +159,9 @@ expect_pass "accepts captured v0.10.2 FAIL/DISPROVED document" \
   && ok "verdict prints FAIL verbatim for captured DISPROVED document" \
   || bad "verdict prints FAIL verbatim for captured DISPROVED document"
 
-# Coupling table: PASS -> PROVEN/REUSED/NO_OBLIGATION, FAIL -> DISPROVED/NONE,
-# BLOCKED/INCONCLUSIVE -> NONE. Mismatches fail closed with a named reason.
+# Coupling table: PASS -> PROVEN/REUSED/NO_OBLIGATION,
+# FAIL -> DISPROVED/SPEC_INJECTION/NONE, BLOCKED/INCONCLUSIVE -> NONE.
+# Mismatches fail closed with a named reason.
 jq '.runOutcome.verdict = "PASS"
     | .runOutcome.gateVerdict = "PASS"
     | .runOutcome.verificationComplete = true
@@ -211,6 +212,44 @@ jq '.runOutcome.basis = "PARTIAL"' "$DISPROVED_JSON" > "$TMP/v0102_unknown_basis
 expect_fail_reason "rejects unknown future basis value with named reason" \
   "RUN_OUTCOME_BASIS_UNKNOWN" \
   ci_result_validate "$TMP/v0102_unknown_basis.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+# Core v0.10.3 (#1781) adds SPEC_INJECTION to the closed RunVerdictBasis enum:
+# a fail-closed FAIL whose differential CONTROL carrier was SAT (the indictment
+# is the spec injection, not the subject). It is FAIL-only, like DISPROVED.
+jq '.runOutcome.basis = "SPEC_INJECTION" | .runOutcome.differential = "control-sat"' \
+  "$DISPROVED_JSON" > "$TMP/v0103_fail_spec_injection.json"
+expect_pass "accepts FAIL/SPEC_INJECTION (v0.10.3 differential control-SAT FAIL basis)" \
+  ci_result_validate "$TMP/v0103_fail_spec_injection.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "PASS"
+    | .runOutcome.basis = "SPEC_INJECTION"
+    | .runOutcome.gateVerdict = "PASS"
+    | .runOutcome.verificationComplete = true
+    | .exit.axis = "CONTINUE"
+    | .exit.exitCode = 0' "$DISPROVED_JSON" > "$TMP/v0103_pass_spec_injection.json"
+expect_fail_reason "rejects PASS/SPEC_INJECTION with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0103_pass_spec_injection.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "INCONCLUSIVE"
+    | .runOutcome.basis = "SPEC_INJECTION"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "UNRESOLVED"
+    | .exit.exitCode = 1' "$DISPROVED_JSON" > "$TMP/v0103_inconclusive_spec_injection.json"
+expect_fail_reason "rejects INCONCLUSIVE/SPEC_INJECTION with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0103_inconclusive_spec_injection.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "BLOCKED"
+    | .runOutcome.basis = "SPEC_INJECTION"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "BLOCK"
+    | .exit.exitCode = 1' "$DISPROVED_JSON" > "$TMP/v0103_blocked_spec_injection.json"
+expect_fail_reason "rejects BLOCKED/SPEC_INJECTION with named coupling reason" \
+  "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
+  ci_result_validate "$TMP/v0103_blocked_spec_injection.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
 
 # Static binding document accepted only in static mode
 jq '
@@ -353,10 +392,10 @@ expect_fail "multi-lane order must match the requested lane list" \
   runtime_preflight_validate "$TMP/pre_rust_replay_lanes_reordered.json" "$VER" linux-x86_64 "rust-lane,counterexample-replay"
 
 # Drift guard: Core's closed RunVerdictBasis enum (vendored manifest at
-# Core v0.10.2 source commit b80f7c33) must match the accepted basis vocabulary
+# Core v0.10.3 source commit 03f0c117) must match the accepted basis vocabulary
 # encoded in scripts/lib/ci_contract.sh. If Core adds an enum value, update both
 # the manifest and CI_RESULT_BASIS_BY_VERDICT together; no network is used.
-CORE_BASIS_MANIFEST="$FIXTURES/core_run_verdict_basis_v0.10.2.json"
+CORE_BASIS_MANIFEST="$FIXTURES/core_run_verdict_basis_v0.10.3.json"
 if jq -e '.values as $v | ($v | type == "array") and ($v | length > 0) and (($v | unique | length) == ($v | length))' "$CORE_BASIS_MANIFEST" >/dev/null; then
   ok "drift guard: Core basis vocabulary manifest is well-formed"
 else
