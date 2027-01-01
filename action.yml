@@ -49,9 +49,17 @@ inputs:
       ELAN_HOME) components before Core preflight decides READY. When a
       proposal selects a verified-bundle spec that stamps a replay harness,
       the adapter additionally selects the contract lane that provisions the
-      pinned Nim component (2.2.10) and requires the subject's replay
-      dependency roots before prove: AXIOM_REPLAY_DEP_PATHS (override) or a
-      populated Nimble store; missing/invalid roots fail closed.
+      pinned Nim component (2.2.10) and resolves the subject's replay
+      dependency roots before prove, in this order: an explicit
+      AXIOM_REPLAY_DEP_PATHS override (wins wholesale, as Core specifies);
+      otherwise the closure derived from the subject's own lock
+      (nix/libp2p.lock, else nimble.lock, else Cargo.lock) with every package
+      staged at its pinned 40-hex revision (or, for Cargo registry crates,
+      vendored with cargo vendor --locked) and each staged HEAD verified
+      before prove; otherwise a populated Nimble store. A subject with no
+      lock and no populated store fails closed with the named
+      AXIOM_REPLAY_DEP_PATHS diagnostic; a malformed lock or a staged-HEAD
+      mismatch fails closed and never builds a different closure.
     required: false
     default: ''
   scope-lock-path:

@@ -13,6 +13,12 @@
 #   - a populated Nimble store under `$HOME/.nimble/{pkgs2,pkgcache,pkgs}`.
 # Missing/invalid roots fail closed before `ax prove` so a replay that cannot
 # execute never silently degrades a DISPROVED proposition to UNKNOWN.
+#
+# The closure itself is derived from the SUBJECT's own lock
+# (`scripts/lib/ci_replay_closure.sh`): a Nimble lockfile pins every package
+# revision, the resolver stages each one at its 40-hex commit, and the staged
+# roots are verified against the declared revisions before prove. An explicit
+# AXIOM_REPLAY_DEP_PATHS override still wins wholesale, as Core specifies.
 
 # replay_spec_ids_with_template <bundle-root>
 # Prints the specId of every verified-bundle spec document that declares a
@@ -128,13 +134,65 @@ replay_nimble_store_root() {
   return 1
 }
 
-# replay_dependency_roots_assess <raw-override> <home-dir>
+# ---------------------------------------------------------------------------
+# Subject-lock derived closure (scripts/lib/ci_replay_closure.sh)
+# ---------------------------------------------------------------------------
+# The resolver itself lives in ci_replay_closure.sh; run-axiom.sh and
+# tests/test_ci_replay_closure.sh source both files. ci_replay.sh only carries
+# the assessment/reporting helpers below.
+
+# replay_closure_verify_staged <closure-summary-json> <derived-paths>
+# Re-asserts that every staged root still resolves to the revision the subject
+# lock declared. Prints the first mismatch and returns nonzero on drift, so a
+# replay can never build against a different closure than the lock pinned.
+replay_closure_verify_staged() {
+  local summary="${1:-}" paths="${2:-}" normalized path matches name kind declared actual
+  [ -f "$summary" ] || { echo "replay closure summary not found: $summary" >&2; return 1; }
+  normalized="$(replay_dep_paths_normalized "$paths")"
+  [ -n "$normalized" ] || { echo "replay closure staged no roots" >&2; return 1; }
+  local IFS=':'
+  for path in $normalized; do
+    [ -n "$path" ] || continue
+    if [ ! -d "$path" ]; then
+      echo "staged root $path is missing or not a directory" >&2
+      return 1
+    fi
+    matches="$(jq -r --arg path "$path" '.packages[]? | select(.path == $path)
+      | [.name, (.kind // "git"), (.revision // "")] | @tsv' "$summary" 2>/dev/null || true)"
+    [ -n "$matches" ] || { echo "staged root $path is not declared in the closure summary" >&2; return 1; }
+    while IFS=$'\t' read -r name kind declared; do
+      [ -n "$name" ] || continue
+      case "$kind" in
+        git)
+          actual="$(git -C "$path" rev-parse --verify HEAD 2>/dev/null || true)"
+          if [ "$actual" != "$declared" ]; then
+            echo "staged root $name at $path HEAD '$actual' != declared revision '$declared'" >&2
+            return 1
+          fi
+          ;;
+        *)
+          [ -d "$path" ] || { echo "staged root $name at $path is not a directory" >&2; return 1; }
+          ;;
+      esac
+    done <<< "$matches"
+  done
+  return 0
+}
+
+# replay_dependency_roots_assess <raw-override> <home-dir> [closure-summary] [derived-paths]
 # Prints a JSON assessment of the subject replay dependency roots:
-#   {envVar, source, status, detail, entries}
-# Returns 0 when the roots are available (valid override or populated Nimble
-# store) and 1 when they are missing or invalid (fail-closed before prove).
+#   {envVar, source, status, detail, entries[, derivedFrom, packages]}
+# Resolution order (mirrors Core's override-wins-wholesale rule):
+#   1. a non-empty AXIOM_REPLAY_DEP_PATHS override (all entries must exist);
+#   2. roots derived from the subject's own lock and staged by
+#      replay_closure_stage (closure summary status "staged" + derived paths);
+#   3. a populated Nimble store under $HOME/.nimble/{pkgs2,pkgcache,pkgs}.
+# Returns 0 when the roots are available and 1 when they are missing or
+# invalid (fail-closed before prove); the missing diagnostic always names
+# AXIOM_REPLAY_DEP_PATHS.
 replay_dependency_roots_assess() {
-  local raw="${1:-}" home="${2:-}" normalized invalid store
+  local raw="${1:-}" home="${2:-}" closure_summary="${3:-}" derived="${4:-}"
+  local normalized invalid store closure_detail="" closure_source="none" closure_status=""
   normalized="$(replay_dep_paths_normalized "$raw")"
   if [ -n "$normalized" ]; then
     invalid="$(replay_dep_paths_invalid_entry "$normalized" || true)"
@@ -157,6 +215,32 @@ replay_dependency_roots_assess() {
     }'
     return 0
   fi
+  if [ -n "$closure_summary" ] && [ -f "$closure_summary" ]; then
+    closure_source="$(jq -r '.source // "none"' "$closure_summary" 2>/dev/null || echo "none")"
+    closure_status="$(jq -r '.status // ""' "$closure_summary" 2>/dev/null || true)"
+    closure_detail="$(jq -r '.detail // ""' "$closure_summary" 2>/dev/null || true)"
+    local derived_normalized derived_invalid
+    derived_normalized="$(replay_dep_paths_normalized "$derived")"
+    if [ "$closure_status" = "staged" ] && [ -n "$derived_normalized" ]; then
+      derived_invalid="$(replay_dep_paths_invalid_entry "$derived_normalized" || true)"
+      if [ -z "$derived_invalid" ]; then
+        jq -n \
+          --arg env "AXIOM_REPLAY_DEP_PATHS" \
+          --arg paths "$derived_normalized" \
+          --arg detail "$closure_detail" \
+          --argjson summary "$(cat "$closure_summary")" '{
+            envVar: $env,
+            source: "subject-lock",
+            status: "ok",
+            detail: $detail,
+            entries: ($paths | split(":")),
+            derivedFrom: ($summary.derivedFrom // null),
+            packages: ($summary.packages // [])
+          }'
+        return 0
+      fi
+    fi
+  fi
   if store="$(replay_nimble_store_root "$home")"; then
     jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" --arg store "$store" '{
       envVar: $env,
@@ -167,11 +251,15 @@ replay_dependency_roots_assess() {
     }'
     return 0
   fi
-  jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" --arg home "$home" '{
+  local derivation_detail=""
+  if [ -n "$closure_detail" ]; then
+    derivation_detail="; subject lock derivation: ${closure_source}/${closure_status:-unknown} (${closure_detail})"
+  fi
+  jq -n --arg env "AXIOM_REPLAY_DEP_PATHS" --arg home "$home" --arg extra "$derivation_detail" '{
     envVar: $env,
     source: "missing",
     status: "missing",
-    detail: ("no AXIOM_REPLAY_DEP_PATHS override and no populated Nimble store under " + ($home // "") + "/.nimble/{pkgs2,pkgcache,pkgs}"),
+    detail: ("no AXIOM_REPLAY_DEP_PATHS override, no subject lock closure staged, and no populated Nimble store under " + ($home // "") + "/.nimble/{pkgs2,pkgcache,pkgs}" + $extra),
     entries: []
   }'
   return 1

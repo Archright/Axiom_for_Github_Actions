@@ -181,10 +181,14 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
   spec stamps a replay harness), requires preflight `READY` for
   `linux-x86_64` and the requested lanes before `ax prove`, and fails closed
   otherwise (`verdict=UNKNOWN`, no verification verdict). Replay-stamping
-  lanes additionally require the subject's replay dependency roots
-  (`AXIOM_REPLAY_DEP_PATHS` override or a populated Nimble store); missing or
-  invalid roots fail closed before prove with a named prerequisite instead of
-  silently degrading to `propositionVerdict=UNKNOWN`. The adapter does not
+  lanes additionally resolve the subject's replay dependency roots
+  (`AXIOM_REPLAY_DEP_PATHS` override wins wholesale, else the closure derived
+  from the subject lock — `nix/libp2p.lock`, `nimble.lock`, or `Cargo.lock` —
+  staged at each locked full 40-hex revision and re-verified against the lock,
+  else a populated Nimble store); missing or invalid roots fail closed before
+  prove with a named prerequisite instead of silently degrading to
+  `propositionVerdict=UNKNOWN`, and a malformed lock or a staged-HEAD mismatch
+  fails closed rather than building a different closure. The adapter does not
   duplicate the component table or hardcode spec ids; the verified manifest and
   bundle catalog drive provisioning, and preflight is the final READY
   authority.
@@ -279,17 +283,30 @@ Z3 4.13.3, so this provisioning is required for a clean runner.
 - **`scripts/lib/ci_replay.sh`** — replay prerequisite helpers: resolves
   proposal `specId`s against the verified bundle's `config/spec/**/*.json`
   catalog to detect replay-stamping specs without hardcoding ids; assesses
-  `AXIOM_REPLAY_DEP_PATHS` (override, normalized like Core) or a populated
-  Nimble store and fails closed when absent/invalid; asserts expected
-  proposition verdicts (`DISPROVED` vs degraded `UNKNOWN`) for CI evidence.
+  `AXIOM_REPLAY_DEP_PATHS` (override, normalized like Core), the subject-lock
+  derived closure, or a populated Nimble store and fails closed when
+  absent/invalid; asserts staged roots against the declared lock revisions and
+  expected proposition verdicts (`DISPROVED` vs degraded `UNKNOWN`).
+- **`scripts/lib/ci_replay_closure.sh`** — subject replay dependency closure
+  resolver: pure parsers for a Nimble schema-v2 lockfile (`nix/libp2p.lock` /
+  `nimble.lock`) and `Cargo.lock`, the `*.nimble` requires diagnostic fallback
+  when no lock exists, and the staging half (`git init` + `fetch --depth=1
+  <rev>` + `checkout` + HEAD verification, submodules honoured; Cargo git
+  dependencies at their recorded rev and registry crates via `cargo vendor
+  --locked`) that produces
+  the `AXIOM_REPLAY_DEP_PATHS` roots and the `derivedFrom`/`packages` summary
+  recorded in `replay-prerequisites.json`. Fail-closed: a non-40-hex
+  `vcsRevision`, unsupported `downloadMethod`, malformed lock, or staging
+  failure is an error, never a silent skip or "latest".
 - **`scripts/run-axiom.sh`** — download → verify → select contract mode →
   provision runtime from verified contract → preflight/run → consume CI result
   or project exit → render optional diagnostics → optional capsule follow-up →
   optional bundle follow-up → persist.
 - **`tests/test_exit_projection.sh`**, **`tests/test_ci_diagnostics.sh`**,
   **`tests/test_ci_contract.sh`**, **`tests/test_ci_capsule.sh`**,
-  **`tests/test_ci_bundle.sh`**, **`tests/test_ci_runtime.sh`** — unit tests
-  using synthetic contract fixtures (`tests/fixtures/`).
+  **`tests/test_ci_bundle.sh`**, **`tests/test_ci_runtime.sh`**,
+  **`tests/test_ci_replay.sh`**, **`tests/test_ci_replay_closure.sh`** — unit
+  tests using synthetic contract fixtures (`tests/fixtures/`).
 - **`docs/integration-contract.md`** — what is contracted now vs. Core
   prerequisites.
 - **`docs/adr/0001-composite-action.md`** — why a Composite Action.

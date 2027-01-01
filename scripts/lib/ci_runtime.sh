@@ -41,9 +41,10 @@
 #     proposal's catalog spec stamps a replay harness): the pinned Nim archive
 #     is downloaded, digest-checked, extracted into the temp runtime dir, and
 #     its bin/ directory prepended to PATH; `nim --version` must contain the
-#     contract expectedVersion. The subject's replay dependency roots remain a
-#     caller prerequisite (AXIOM_REPLAY_DEP_PATHS override or a populated
-#     Nimble store) and are checked fail-closed before prove.
+#     contract expectedVersion. The subject's replay dependency roots are
+#     resolved by ci_replay_closure.sh (override wins wholesale, else the
+#     subject lock closure staged and verified, else a populated Nimble store)
+#     and checked fail-closed before prove.
 #   - Other CONDITIONAL components (for example lean/charon/rustup when only a
 #     replay lane is selected): recorded as skipped so the diagnostic artifact
 #     stays truthful.
