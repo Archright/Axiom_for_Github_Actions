@@ -25,7 +25,7 @@ The repository contains:
 - `.github/workflows/ci.yml` — static validation, a live smoke run against the
   pinned official release, and a real public SHA-1 subject verification.
 - `.github/workflows/pinned-consumer.yml` — live verification that an external
-  caller can pin this Action by its full commit SHA (running official `v0.10.2`
+  caller can pin this Action by its full commit SHA (running official `v0.10.3`
   in `ci-result` mode with the P6 diagnostics summary, the P4 A2 capsule
   follow-up summary, and the P4 B3 evidence-bundle follow-up summary asserted).
 - `docs/` — architecture, integration contract, and the Composite Action ADR.
@@ -59,7 +59,11 @@ the immutable release assets alone (v0.9.0 carried only
 canonical Rust-lane proof state consumed by `runtime-lane: rust-lane` and
 `scope-lock-path`; official **v0.10.2** (`b80f7c33...`, 2026-12-31) adds the
 replay-confirmed evidence gate for the `DISPROVED` basis (#1754/#1759) and the
-Rust typed read-only field projection slice (#1762).
+Rust typed read-only field projection slice (#1762); official **v0.10.3**
+(`03f0c117...`, 2027-01-01) adds the accounting representation for terminal
+non-attempt and carrier-passed-unsealed units (#1750/#1753/#1745), the
+differential control carrier with the fail-closed `SPEC_INJECTION` `FAIL`
+basis (#1760/#1781), and the Rust read-field corrections (#1731).
 `v0.7.1` and earlier stay on the legacy path. Callers
 should pin the Action by its full commit SHA, for example
 `uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>` (this SHA-256
@@ -359,7 +363,7 @@ jobs:
         uses: Archright/Axiom_for_Github_Actions@<full-commit-sha>
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.2
+          axiom-release-tag: v0.10.3
           proposals-path: .github/axiom/proposals.json
           subject-path: .
           artifact-name: axiom-diagnostic

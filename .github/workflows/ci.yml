@@ -159,7 +159,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.2
+          axiom-release-tag: v0.10.3
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
@@ -286,7 +286,7 @@ jobs:
             # output stays empty.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "0d32f22b6f6cf4350e81f3bed214bd56bcb8cfa93f5ccedd765dbbe3328ae969"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "78788d32f778408396b46d3c23ee5f4333e1a6f39f7daa3e2c5229024ff3c8ef"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"
@@ -371,7 +371,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.2
+          axiom-release-tag: v0.10.3
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
@@ -662,12 +662,12 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Run Axiom composite action (v0.10.2 rust-lane)
+      - name: Run Axiom composite action (v0.10.3 rust-lane)
         id: run-axiom
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.2
+          axiom-release-tag: v0.10.3
           proposals-path: .axiom-ci/rust-proposals.json
           subject-path: .axiom-ci/rust-subject
           subject-repository: ${{ github.repository }}
