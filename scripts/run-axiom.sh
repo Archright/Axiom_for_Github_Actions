@@ -962,19 +962,19 @@ if [ "$CI_RESULT_VALID" = "true" ]; then
   AUTHORITY_SCOPE_LOCK="$STATE_DIR/data/verification_scope.lock"
   if ! verdict_authority_validate "$VERDICT_AUTHORITY" "$CI_RESULT_PATH" \
         "$DIAG_DIR/diagnostic.json" "$PROPOSALS_COPY" "$AUTHORITY_SCOPE_LOCK"; then
-    if [ "$VERDICT_AUTHORITY" = "scope-lock" ]; then
-      AUTHORITY_ERROR="verdict authority binding failed: the Rust-lane result under scope-lock authority does not bind the scope lock's rust_targets to the verified units and the advisory (INCAPABLE, not attempted, non-malformed) propositions; refusing to report a PASS attributed to an unattempted or malformed proposition (see ci-result.rejected.json display and verdict-authority.json)"
-    elif [ "$VERDICT_AUTHORITY" = "undeclared" ]; then
-      AUTHORITY_ERROR="verdict authority binding failed: verdict authority is undeclared (rust-lane without a workspace scope-lock-path); refusing to attribute a canonical verdict to an undeclared authority (see ci-result.rejected.json and verdict-authority.json)"
-    else
-      AUTHORITY_ERROR="verdict authority binding failed: the proposition-driven result does not show every proposition CAPABLE, attempted and NOT_DISPROVED bound to a verified unit for PASS; refusing to report PASS over an unattempted or INCAPABLE proposition (see ci-result.rejected.json display and verdict-authority.json)"
-    fi
+    AUTHORITY_ERROR="$(verdict_authority_error_detail "$VERDICT_AUTHORITY")"
     mv "$CI_RESULT_PATH" "$DIAG_DIR/ci-result.rejected.json" 2>/dev/null || true
     CI_RESULT_PATH=""
     CI_RESULT_VALID="false"
     ACCOUNTING_BROKEN="true"
     VERDICT="UNKNOWN"
+    # The standalone record must not stay valid-looking beside the rejected
+    # result: mark it rejected (valid=false + rejectedReason) exactly like the
+    # embedded diagnostic.json.verdictAuthority copy below.
+    verdict_authority_mark_rejected "$VERDICT_AUTHORITY_SUMMARY" "$AUTHORITY_ERROR" || true
     jq --arg detail "$AUTHORITY_ERROR" '
+      .verdictAuthority.valid = false |
+      .verdictAuthority.rejectedReason = $detail |
       .result.verdict = "UNKNOWN" |
       .result.canonicalCiResultValid = false |
       .result.verdictAuthorityBinding = {valid: false, detail: $detail}

@@ -152,7 +152,12 @@ fail-closed. The adapter writes a `verdictAuthority` record
 - **Rust lane without a workspace scope lock:** authority is **`undeclared`**
   (the bundle's topic-neutral lock declares no subject target manifest);
   proposals remain advisory and any canonical result is refused fail-closed
-  (supply `scope-lock-path`).
+  (supply `scope-lock-path`). **Breaking change:** a `runtime-lane: rust-lane`
+  run without `scope-lock-path` previously returned `PASS` against the bundle
+  lock and now fails closed with `verdict=UNKNOWN` and no canonical result.
+  The only remediation is supplying `scope-lock-path`; omitting `runtime-lane`
+  does not avoid the Rust lane because a subject checkout containing
+  `Cargo.toml` auto-selects `rust-lane`.
 
 Why not force `CAPABLE`/`attempted=true` on the Rust-lane fixture as issue #29
 suggested? The Rust-lane verdict is produced by the scope lock + Core's
@@ -176,13 +181,16 @@ Fail-closed binding (`scripts/lib/ci_authority.sh`, invoked by
   not attempted, not `NOT_DISPROVED`, or not bound to a display unit target;
   also rejects a diagnostic record that disagrees with Core's display rollup.
 - On any failure the adapter moves the canonical result to
-  `ci-result.rejected.json`, sets `verdict=UNKNOWN`, `canonicalCiResultValid=false`
+  `ci-result.rejected.json`, marks both `verdict-authority.json` and
+  `diagnostic.json.verdictAuthority` as `valid=false` with the same
+  `rejectedReason`, sets `verdict=UNKNOWN`, `canonicalCiResultValid=false`
   plus `result.verdictAuthorityBinding`, writes `adapter-error.txt`, and exits
   non-zero (`ci-result-path` empty, no `PASS` surfaced).
 
 The record is projected verbatim from Core's validated
 `display.propositions[]` rollup (never recomputed), so the capability/reason/
-attempted/verdict shown in `diagnostic.json` is what Core reported.
+attempted/verdict shown in `diagnostic.json` is what Core reported. A record
+with `valid: false` (or a `rejectedReason`) can never re-validate.
 
 ### Core diagnostics → GitHub annotations (v0.7.3+)
 

@@ -53,6 +53,8 @@ verdict_authority_record scope-lock advisory workspace "$LOCK_SHA" "$CI_RUST" > 
   && ok "record projects from the canonical CI result" || bad "record projects from the canonical CI result"
 jq -e --arg lock_sha "$LOCK_SHA" '
   .schemaVersion == "axiom.github.verdict-authority.v1" and
+  .valid == true and
+  (.rejectedReason // null) == null and
   .kind == "scope-lock" and
   .proposalsRole == "advisory" and
   .scopeLock.source == "workspace" and
@@ -317,6 +319,55 @@ jq '.propositions[0].explanation += " (mutated)"' "$PROPOSALS_REAL" > "$TMP/prop
 expect_fail "rejects proposition-driven result whose proposals digest does not bind" \
   verdict_authority_validate propositions "$CI_REAL" "$TMP/diag_real.json" "$TMP/proposals_real_changed.json"
 
+# --- undeclared authority end-to-end gate (PR #33 review note 3) -------------
+# rust-lane + no workspace scope lock -> kind=undeclared -> the validator has no
+# binding mode and rejects the canonical result; the adapter then moves the
+# canonical result to ci-result.rejected.json, marks the standalone and
+# embedded authority records valid=false with the named detail, sets
+# verdict=UNKNOWN + canonicalCiResultValid=false, clears ci-result-path and
+# exits non-zero. Replay that rejection path against the fixtures here.
+UNDECLARED_SHA="$(sha_of "$LOCK")"
+verdict_authority_record undeclared advisory bundle "$UNDECLARED_SHA" "$CI_RUST" > "$TMP/va_undeclared.json"
+jq --arg lock_sha "$UNDECLARED_SHA" --slurpfile va "$TMP/va_undeclared.json" '
+  .scopeLock = {source: "bundle", sha256: $lock_sha} |
+  .verdictAuthority = $va[0] |
+  .result.verdict = "PASS" |
+  .result.canonicalCiResultValid = true
+' "$DIAG_RUST_BASE" > "$TMP/diag_undeclared_gate.json"
+cp "$CI_RUST" "$TMP/ci_undeclared_gate.json"
+expect_fail "undeclared gate: validator rejects the canonical result" \
+  verdict_authority_validate undeclared "$TMP/ci_undeclared_gate.json" "$TMP/diag_undeclared_gate.json" "$PROPOSALS_RUST" "$LOCK"
+UNDECLARED_DETAIL="$(verdict_authority_error_detail undeclared)"
+mv "$TMP/ci_undeclared_gate.json" "$TMP/ci-result.rejected.json"
+verdict_authority_mark_rejected "$TMP/va_undeclared.json" "$UNDECLARED_DETAIL" \
+  && jq --arg detail "$UNDECLARED_DETAIL" '
+    .verdictAuthority.valid = false |
+    .verdictAuthority.rejectedReason = $detail |
+    .result.verdict = "UNKNOWN" |
+    .result.canonicalCiResultValid = false |
+    .result.verdictAuthorityBinding = {valid: false, detail: $detail}
+  ' "$TMP/diag_undeclared_gate.json" > "$TMP/diag_undeclared_gate.tmp" \
+  && mv "$TMP/diag_undeclared_gate.tmp" "$TMP/diag_undeclared_gate.json" \
+  && jq -e --arg detail "$UNDECLARED_DETAIL" '
+    .verdictAuthority.kind == "undeclared" and
+    .verdictAuthority.proposalsRole == "advisory" and
+    .verdictAuthority.valid == false and
+    .verdictAuthority.rejectedReason == $detail and
+    .result.verdict == "UNKNOWN" and
+    .result.canonicalCiResultValid == false and
+    .result.verdictAuthorityBinding.valid == false and
+    .result.verdictAuthorityBinding.detail == $detail
+  ' "$TMP/diag_undeclared_gate.json" >/dev/null \
+  && jq -e --arg detail "$UNDECLARED_DETAIL" '
+    .valid == false and .kind == "undeclared" and .rejectedReason == $detail
+  ' "$TMP/va_undeclared.json" >/dev/null \
+  && test -f "$TMP/ci-result.rejected.json" \
+  && test ! -f "$TMP/ci_undeclared_gate.json" \
+  && ok "undeclared gate: rejected result, records marked valid=false, verdict=UNKNOWN" \
+  || bad "undeclared gate: rejected result, records marked valid=false, verdict=UNKNOWN"
+expect_fail "undeclared gate: the marked record cannot re-validate" \
+  verdict_authority_validate undeclared "$TMP/ci-result.rejected.json" "$TMP/diag_undeclared_gate.json" "$PROPOSALS_RUST" "$LOCK"
+
 jq '.runtimeLane = "rust-lane"' "$TMP/diag_real.json" > "$TMP/diag_real_rust_lane.json"
 expect_fail "rejects propositions authority declared for runtimeLane=rust-lane" \
   verdict_authority_validate propositions "$CI_REAL" "$TMP/diag_real_rust_lane.json" "$PROPOSALS_REAL"
@@ -337,6 +388,45 @@ expect_fail "rejects missing diagnostic file" \
   verdict_authority_validate scope-lock "$CI_RUST" "$TMP/does-not-exist.json" "$PROPOSALS_RUST" "$LOCK"
 expect_fail "rejects missing scope-lock file" \
   verdict_authority_validate scope-lock "$CI_RUST" "$TMP/diag_rust.json" "$PROPOSALS_RUST" "$TMP/no-lock.json"
+
+# --- rejected-record consistency (PR #33 review note 2) ----------------------
+# The rejected path marks the standalone verdict-authority.json record
+# (valid=false + rejectedReason) so it cannot look valid beside
+# ci-result.rejected.json, and a marked record can never validate.
+cp "$TMP/va_rust.json" "$TMP/va_rejected.json"
+verdict_authority_mark_rejected "$TMP/va_rejected.json" "verdict authority binding failed: test detail" \
+  && jq -e '.schemaVersion == "axiom.github.verdict-authority.v1"
+             and .valid == false
+             and .rejectedReason == "verdict authority binding failed: test detail"
+             and .kind == "scope-lock"
+             and .propositions.entries[0].capabilityReason == "CLAIM_LANE_NOT_EQUIPPED"' \
+       "$TMP/va_rejected.json" >/dev/null \
+  && ok "mark_rejected sets valid=false + rejectedReason on the standalone record" \
+  || bad "mark_rejected sets valid=false + rejectedReason on the standalone record"
+expect_fail "mark_rejected fails on a missing record" \
+  verdict_authority_mark_rejected "$TMP/no-such-record.json" "detail"
+jq --slurpfile va "$TMP/va_rejected.json" '.verdictAuthority = $va[0]' "$TMP/diag_rust.json" \
+  > "$TMP/diag_marked_rejected.json"
+expect_fail "rejects a diagnostic whose verdictAuthority record is marked valid=false" \
+  verdict_authority_validate scope-lock "$CI_RUST" "$TMP/diag_marked_rejected.json" "$PROPOSALS_RUST" "$LOCK"
+jq '.verdictAuthority.valid = false' "$TMP/diag_rust.json" > "$TMP/diag_valid_false.json"
+expect_fail "rejects scope-lock diagnostic with verdictAuthority.valid=false" \
+  verdict_authority_validate scope-lock "$CI_RUST" "$TMP/diag_valid_false.json" "$PROPOSALS_RUST" "$LOCK"
+jq '.verdictAuthority.rejectedReason = "stale"' "$TMP/diag_rust.json" > "$TMP/diag_reason_set.json"
+expect_fail "rejects scope-lock diagnostic carrying a rejectedReason" \
+  verdict_authority_validate scope-lock "$CI_RUST" "$TMP/diag_reason_set.json" "$PROPOSALS_RUST" "$LOCK"
+jq '.verdictAuthority.valid = false' "$TMP/diag_real.json" > "$TMP/diag_real_valid_false.json"
+expect_fail "rejects propositions diagnostic with verdictAuthority.valid=false" \
+  verdict_authority_validate propositions "$CI_REAL" "$TMP/diag_real_valid_false.json" "$PROPOSALS_REAL"
+
+# --- named rejection details -------------------------------------------------
+for authority in scope-lock undeclared propositions; do
+  detail="$(verdict_authority_error_detail "$authority")"
+  case "$detail" in
+    "verdict authority binding failed:"*) ok "named rejection detail for $authority authority" ;;
+    *) bad "named rejection detail for $authority authority" ;;
+  esac
+done
 
 # --- summary rows ------------------------------------------------------------
 verdict_authority_summary_rows "$TMP/diag_rust.json" > "$TMP/rows_rust.txt" \

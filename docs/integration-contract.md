@@ -622,12 +622,13 @@ into `diagnostic.json` and `verdict-authority.json`:
 
 | Field | Contract |
 |---|---|
+| `valid` | `true` for a record whose binding held; set to `false` (with `rejectedReason`) on the standalone `verdict-authority.json` and the `diagnostic.json.verdictAuthority` copy when the binding failed closed. A record that is not `valid == true` or carries a `rejectedReason` can never validate. |
 | `kind` | `scope-lock` (Rust lane with a workspace `scope-lock-path`), `propositions` (every other lane), or `undeclared` (Rust lane without a workspace scope lock). |
 | `proposalsRole` | `advisory` for `scope-lock`/`undeclared`; `authority` for `propositions`. |
 | `scopeLock` | `{source, sha256}` of the seeded lock (`workspace` or `bundle`) as recorded by the adapter. Under `scope-lock` this must equal the seeded lock bytes (`data/verification_scope.lock`). |
 | `propositions` | `{source: "axiom.ci-result.v1 display.propositions[]", available, entries}`. `entries[]` is projected verbatim from Core's validated display rollup (`id`, `capabilityStatus`, `capabilityReason`, `attempted`, `verdict`); `available` is `false` without a canonical CI result. |
 
-**Authority selection (Core v0.10.1).**
+**Authority selection (Core v0.10.1+).**
 
 - **Rust lane + workspace scope lock → `scope-lock`.** `ax prove --project`
   verifies the `rust_targets` declared by the seeded scope lock (resolved with
@@ -654,7 +655,14 @@ into `diagnostic.json` and `verdict-authority.json`:
   topic-neutral lock declares no subject target manifest; proposals stay
   advisory and `verdict_authority_validate` has no `undeclared` mode, so any
   canonical result under `undeclared` authority is refused fail-closed (the
-  operator must supply `scope-lock-path`).
+  operator must supply `scope-lock-path`). **Breaking change for existing
+  Rust-lane callers:** before this contract a `runtime-lane: rust-lane` run
+  without `scope-lock-path` returned `PASS` against the bundle lock; it now
+  fails closed with `verdict=UNKNOWN` and no canonical result. The only
+  remediation is supplying `scope-lock-path` — omitting `runtime-lane` does
+  **not** avoid the Rust lane, because a subject checkout containing
+  `Cargo.toml` auto-selects `rust-lane` (matching Core's `--project`
+  dispatch).
 
 **Fail-closed binding (post-write check).** After writing `diagnostic.json`
 and when a canonical `axiom.ci-result.v1` result is valid, the adapter runs
@@ -685,7 +693,9 @@ and when a canonical `axiom.ci-result.v1` result is valid, the adapter runs
   `NOT_DISPROVED`, and every proposition target present in
   `display.units[].targetSymbol`.
 - Any disagreement **fails closed**: the canonical `ci-result.json` is moved to
-  `ci-result.rejected.json`, `diagnostic.result.verdict` becomes `UNKNOWN`,
+  `ci-result.rejected.json`, both `verdict-authority.json` and
+  `diagnostic.json.verdictAuthority` are marked `valid=false` with the same
+  `rejectedReason`, `diagnostic.result.verdict` becomes `UNKNOWN`,
   `result.canonicalCiResultValid=false`,
   `result.verdictAuthorityBinding={valid:false,detail}`, `ci-result-path` is
   empty, `adapter-error.txt` is written, and the adapter exits 1. A `PASS` is

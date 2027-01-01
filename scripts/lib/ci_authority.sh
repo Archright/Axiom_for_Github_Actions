@@ -7,7 +7,7 @@
 # fail-closed, so a passing run cannot silently present an unattempted (or
 # malformed) proposition as if it drove verification.
 #
-# Rust lane (Core v0.10.1): `ax prove --project <Cargo crate>` verifies the
+# Rust lane (Core v0.10.1+): `ax prove --project <Cargo crate>` verifies the
 # `rust_targets` declared by the scope lock (`scope-lock-path` or the bundle
 # lock). The propositions document is still bound to the subject
 # (execution-bound) and its single target is projected onto `--target`, but
@@ -84,6 +84,7 @@ verdict_authority_record() {
     --argjson available "$available" \
     --argjson entries "$entries" '{
       schemaVersion: "axiom.github.verdict-authority.v1",
+      valid: true,
       kind: $kind,
       proposalsRole: $role,
       scopeLock: {source: $lock_source, sha256: $lock_sha},
@@ -93,6 +94,37 @@ verdict_authority_record() {
         entries: $entries
       }
     }'
+}
+
+# verdict_authority_error_detail <authority>
+# Prints the named fail-closed rejection detail for an authority binding
+# failure (shared by run-axiom.sh and the gate helper below).
+verdict_authority_error_detail() {
+  case "${1:-}" in
+    scope-lock)
+      printf '%s\n' "verdict authority binding failed: the Rust-lane result under scope-lock authority does not bind the scope lock's rust_targets to the verified units and the advisory (INCAPABLE, not attempted, non-malformed) propositions; refusing to report a PASS attributed to an unattempted or malformed proposition (see ci-result.rejected.json display and verdict-authority.json)"
+      ;;
+    undeclared)
+      printf '%s\n' "verdict authority binding failed: verdict authority is undeclared (rust-lane without a workspace scope-lock-path); refusing to attribute a canonical verdict to an undeclared authority (see ci-result.rejected.json and verdict-authority.json)"
+      ;;
+    *)
+      printf '%s\n' "verdict authority binding failed: the proposition-driven result does not show every proposition CAPABLE, attempted and NOT_DISPROVED bound to a verified unit for PASS; refusing to report PASS over an unattempted or INCAPABLE proposition (see ci-result.rejected.json display and verdict-authority.json)"
+      ;;
+  esac
+}
+
+# verdict_authority_mark_rejected <verdict-authority.json> <detail>
+# Marks a standalone verdict-authority record as rejected (valid=false plus
+# rejectedReason) so a consumer reading only verdict-authority.json cannot
+# mistake a refused binding for a valid record.
+verdict_authority_mark_rejected() {
+  local record="${1:-}"
+  local detail="${2:-}"
+  [ -f "$record" ] || return 1
+  jq --arg detail "$detail" '
+    .valid = false |
+    .rejectedReason = $detail
+  ' "$record" > "$record.tmp" && mv "$record.tmp" "$record"
 }
 
 # verdict_authority_validate <authority> <ci-result> <diagnostic> <proposals> \
@@ -158,6 +190,8 @@ verdict_authority_validate() {
           type == "object" and
           $d.runtimeLane == "rust-lane" and
           $va.schemaVersion == "axiom.github.verdict-authority.v1" and
+          $va.valid == true and
+          ($va.rejectedReason // null) == null and
           $va.kind == "scope-lock" and
           $va.proposalsRole == "advisory" and
           $va.scopeLock.source == "workspace" and
@@ -219,6 +253,8 @@ verdict_authority_validate() {
           ($d.verdictAuthority) as $va |
           type == "object" and
           $va.schemaVersion == "axiom.github.verdict-authority.v1" and
+          $va.valid == true and
+          ($va.rejectedReason // null) == null and
           $va.kind == "propositions" and
           $va.proposalsRole == "authority" and
           (($d.runtimeLane // null) != "rust-lane") and
