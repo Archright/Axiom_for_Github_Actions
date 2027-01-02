@@ -1,0 +1,177 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.10.4",
+    "binarySha256": "19772f7d5429c47d60cf22dee06aaaf1bf40a205a29572f5fea563ba7736c9fd"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "af2691f54279b1d4f6cb0332f652a77ac70c2567a162ca4b3e973279d7a4e9cb"
+  },
+  "subject": {
+    "repository": "iftech/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+    "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1",
+    "declared": {
+      "repository": "iftech/nim-libp2p",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+      },
+      "measured": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+        "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "8d7e116e09ff2e891a3c253c5d8cdb44cff036419958253a7a18eb4010b58f1f",
+      "agent": {
+        "id": "ax-prove-v0101-verification",
+        "version": "1.0.0"
+      },
+      "declaredSubject": {
+        "repository": "iftech/nim-libp2p",
+        "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+      },
+      "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+      "propositionCount": 1,
+      "propositions": [
+        {
+          "id": "tw-1",
+          "form": "lane",
+          "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+          "specId": "SPEC-LIBP2P-TICKET-WAIT"
+        }
+      ],
+      "overlaySpecRelPaths": [
+        "nim_libp2p_ticket_wait_truncation.json"
+      ]
+    }
+  },
+  "runOutcome": {
+    "verdict": "FAIL",
+    "basis": "DISPROVED",
+    "evidenceClass": "replay-confirmed",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": false,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "02c4b725a34fb7814f0a469a42fd7d064017d5a5e385fa4417bf3d89937ab927",
+    "executionConfigDigest": "d1916078aac9e94ba4cceb5816797528dc0ee39e2636a64786a918a62e1d7c90",
+    "toolchainIdentity": "nim-2.2.10|lean-4.33.0|z3-4.13.3|int64bit|linux-amd64|div=lean-floor/nim-trunc/coincident-nonneg-domain|rem=lean-emod/nim-mod/coincident-nonneg-dividend-domain|modelprofile=d2c44f569ef61e349a915582c4237b1b747df4d30a4701712178655bdd5bc44e/no-overflow-obligations/coincident-checked-wrap-domain",
+    "executionEpoch": "05bc1bef6d9296f770bb1c2fc950856ef778c6ff306b66a8c8f15a836e2933d0",
+    "verifierBuildId": "df6e429687108fb5d1841468d98ed5f6b5c7e104e750d7ebc7dfd70fabf80300",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+      "tree": "853aadba7deb9171e3aeea2bba075abdd8f1a8e1"
+    }
+  },
+  "exit": {
+    "axis": "BLOCK",
+    "exitCode": 1
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [
+      {
+        "targetSymbol": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "adoptedSpecRef": {
+          "specId": "SPEC-LIBP2P-TICKET-WAIT",
+          "specRelPath": "nim_libp2p_ticket_wait_truncation.json"
+        },
+        "ruleJudgment": "Axiom-Defined Rule Violated",
+        "bugAttribution": "Unknown",
+        "propositionVerdict": "DISPROVED",
+        "requirementSourceStatus": "unknown",
+        "uncertaintyKinds": [],
+        "machineStates": [
+          "FAIL",
+          "DISPROVED"
+        ],
+        "groundsRefs": [],
+        "groundsValidation": "grounds: absent; grounds: absent",
+        "displayInputDigest": "942f4a7826f5b84b83ea34c5fcc4a30183e1db8df1f8d2b1c7c081744ab8c008",
+        "displayInputDigestPurpose": "provenance-trace-only \u2014 not a verdict legitimacy proof"
+      }
+    ],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "tw-1",
+        "capability": {
+          "status": "CAPABLE"
+        },
+        "verification": {
+          "attempted": true,
+          "verdict": "DISPROVED"
+        }
+      }
+    ]
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "8d7e116e09ff2e891a3c253c5d8cdb44cff036419958253a7a18eb4010b58f1f",
+    "agent": {
+      "id": "ax-prove-v0101-verification",
+      "version": "1.0.0"
+    },
+    "declaredSubject": {
+      "repository": "iftech/nim-libp2p",
+      "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+    },
+    "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+    "propositionCount": 1,
+    "propositions": [
+      {
+        "id": "tw-1",
+        "form": "lane",
+        "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "specId": "SPEC-LIBP2P-TICKET-WAIT"
+      }
+    ],
+    "overlaySpecRelPaths": [
+      "nim_libp2p_ticket_wait_truncation.json"
+    ]
+  },
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "code": "unit.disproved",
+        "severity": "error",
+        "message": "Axiom unit libp2p/protocols/kademlia/protobuf.nim::toBytes: disproof established (run verdict FAIL; claimOutcome=clDisproved, rowStatus=failed, machineEstablished=true)",
+        "location": {
+          "file": "libp2p/protocols/kademlia/protobuf.nim",
+          "line": 177,
+          "endLine": 188,
+          "symbol": "toBytes",
+          "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+        }
+      }
+    ]
+  }
+}

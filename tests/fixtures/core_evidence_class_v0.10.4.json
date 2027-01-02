@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "axiom.core-evidence-class.v1",
+  "sourceRepository": "Archright/Axiom",
+  "sourceReleaseTag": "v0.10.4",
+  "sourceCommit": "a33803d1f74589780fa6f67f2090a9711572bdd9",
+  "sourcePath": "src/verification/accounting/run_accounting.nim",
+  "sourceFileSha256": "7fb46c85db8adc1819e95a2f8a0c319de91438aa4526065a0a34248d3412f4f0",
+  "enumName": "EvidenceClass",
+  "values": [
+    "none",
+    "fresh-verification",
+    "replay-confirmed",
+    "solver-model",
+    "solver-proof",
+    "mixed"
+  ],
+  "non_establishing_class": "none",
+  "verdict_basis": ["PROVEN", "DISPROVED"],
+  "classes": {
+    "PROVEN": ["fresh-verification", "solver-proof", "mixed"],
+    "DISPROVED": ["replay-confirmed", "solver-model", "mixed"]
+  }
+}

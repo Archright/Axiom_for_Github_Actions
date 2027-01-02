@@ -9,25 +9,39 @@
 
 # Closed coupling between Core's runOutcome.verdict and runOutcome.basis.
 #
-# Derived from Axiom Core v0.10.3 src/verification/accounting/run_accounting.nim
-# (RunVerdictBasis): PASS carries PROVEN/REUSED/NO_OBLIGATION, a proof-level
-# FAIL carries DISPROVED or SPEC_INJECTION (NONE for a FAIL without established
-# disproof evidence), and BLOCKED/INCONCLUSIVE carry NONE. SPEC_INJECTION
-# (v0.10.3+, #1760/#1781) is the fail-closed FAIL basis when a differential
-# control carrier was SAT: the indictment is the spec injection, not the
-# subject. The drift guard in tests/test_ci_contract.sh compares the union of
-# these allowed basis values with the vendored Core vocabulary manifest
-# tests/fixtures/core_run_verdict_basis_v0.10.3.json; an enum addition fails
+# Derived from Axiom Core v0.10.4 src/verification/accounting/run_accounting.nim
+# (RunVerdictBasis / EvidenceClass): PASS carries PROVEN/REUSED/NO_OBLIGATION,
+# a proof-level FAIL carries DISPROVED or SPEC_INJECTION (NONE for a FAIL
+# without established disproof evidence), and BLOCKED/INCONCLUSIVE carry NONE.
+# SPEC_INJECTION (v0.10.3+, #1760/#1781) is the fail-closed FAIL basis when a
+# differential control carrier was SAT: the indictment is the spec injection,
+# not the subject. v0.10.4 (#1778) makes runOutcome.evidenceClass a required
+# closed-vocabulary field mirroring the basis: FAIL/DISPROVED names an
+# establishing class (replay-confirmed/solver-model/mixed), PASS/PROVEN names
+# a proof class (fresh-verification/solver-proof/mixed), and every other
+# verdict/basis carries none. The drift guard in tests/test_ci_contract.sh
+# compares these allowed vocabularies with the vendored Core vocabulary
+# manifests tests/fixtures/core_run_verdict_basis_v0.10.4.json and
+# tests/fixtures/core_evidence_class_v0.10.4.json; an enum addition fails
 # closed until the validator and manifest are updated together.
 CI_RESULT_BASIS_BY_VERDICT='{"PASS":["PROVEN","REUSED","NO_OBLIGATION"],"FAIL":["DISPROVED","SPEC_INJECTION","NONE"],"BLOCKED":["NONE"],"INCONCLUSIVE":["NONE"]}'
+CI_RESULT_EVIDENCE_CLASSES='["none","fresh-verification","replay-confirmed","solver-model","solver-proof","mixed"]'
+CI_RESULT_EVIDENCE_CLASS_BY_BASIS='{"PROVEN":["fresh-verification","solver-proof","mixed"],"DISPROVED":["replay-confirmed","solver-model","mixed"]}'
 
-# ci_result_basis_reason <file>
+# ci_result_basis_reason <file> [expected-axiom-version]
 # Prints a named reason when runOutcome.verdict/basis is outside the closed
-# vocabulary or violates the verdict->basis coupling; prints nothing when the
-# pair is valid.
+# vocabulary or violates the verdict->basis coupling, or when
+# runOutcome.evidenceClass (required from Core v0.10.4) is missing, outside
+# its closed vocabulary, or incoherent with verdict/basis; prints nothing
+# when the runOutcome block is valid.
 ci_result_basis_reason() {
-  jq -r --argjson basis_by_verdict "$CI_RESULT_BASIS_BY_VERDICT" '
+  jq -r \
+    --argjson basis_by_verdict "$CI_RESULT_BASIS_BY_VERDICT" \
+    --argjson evidence_classes "$CI_RESULT_EVIDENCE_CLASSES" \
+    --argjson evidence_class_by_basis "$CI_RESULT_EVIDENCE_CLASS_BY_BASIS" \
+    --arg version "${2:-}" '
     ([ $basis_by_verdict[] | .[] ] | unique) as $known_basis |
+    ($version | split(".") | map(sub("[^0-9].*$"; "") | tonumber? // 0)) as $ver |
     if type != "object" then
       "CI_RESULT_DOCUMENT_NOT_OBJECT"
     elif (.runOutcome | type) != "object" then
@@ -40,8 +54,19 @@ ci_result_basis_reason() {
         "RUN_OUTCOME_BASIS_UNKNOWN: basis=\($ro.basis | tojson)"
       elif (($basis_by_verdict[$ro.verdict] | index($ro.basis)) == null) then
         "RUN_OUTCOME_VERDICT_BASIS_MISMATCH: verdict=\($ro.verdict) basis=\($ro.basis) allowed=\($basis_by_verdict[$ro.verdict] | join(","))"
+      elif ($ro | has("evidenceClass") | not) then
+        (if $ver >= [0,10,4] then
+           "RUN_OUTCOME_EVIDENCE_CLASS_MISSING: verdict=\($ro.verdict) basis=\($ro.basis) required for axiom \($version)"
+         else "" end)
+      elif ($ro.evidenceClass | type) != "string" or (($evidence_classes | index($ro.evidenceClass)) == null) then
+        "RUN_OUTCOME_EVIDENCE_CLASS_UNKNOWN: evidenceClass=\($ro.evidenceClass | tojson)"
       else
-        ""
+        (if ($evidence_class_by_basis | has($ro.basis)) then
+           $evidence_class_by_basis[$ro.basis]
+         else ["none"] end) as $allowed |
+        (if ($allowed | index($ro.evidenceClass)) == null then
+           "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH: verdict=\($ro.verdict) basis=\($ro.basis) evidenceClass=\($ro.evidenceClass) allowed=\($allowed | join(","))"
+         else "" end)
       end
     end
   ' "${1:-/dev/null}" 2>/dev/null || true
@@ -59,7 +84,7 @@ ci_result_validate() {
   local binding_mode="${6:-}"
   [ -f "$file" ] || return 1
   local basis_reason
-  basis_reason="$(ci_result_basis_reason "$file")"
+  basis_reason="$(ci_result_basis_reason "$file" "$expected_version")"
   if [ -n "$basis_reason" ]; then
     printf 'ci_result_validate: %s\n' "$basis_reason" >&2
     return 1
@@ -70,7 +95,9 @@ ci_result_validate() {
     --arg repo "$expected_repo" \
     --arg commit "$expected_commit" \
     --arg mode "$binding_mode" \
-    --argjson basis_by_verdict "$CI_RESULT_BASIS_BY_VERDICT" '
+    --argjson basis_by_verdict "$CI_RESULT_BASIS_BY_VERDICT" \
+    --argjson evidence_classes "$CI_RESULT_EVIDENCE_CLASSES" \
+    --argjson evidence_class_by_basis "$CI_RESULT_EVIDENCE_CLASS_BY_BASIS" '
       type == "object" and
       .schemaVersion == "axiom.ci-result.v1" and
       .state.schemaVersion == "axiom.report.v1" and
@@ -89,7 +116,15 @@ ci_result_validate() {
       (.subjectStatus.current.tree | type == "string" and test("^[0-9a-f]{40}$")) and
       (.runOutcome as $ro |
         ($basis_by_verdict | has($ro.verdict)) and
-        (($basis_by_verdict[$ro.verdict] | index($ro.basis)) != null)) and
+        (($basis_by_verdict[$ro.verdict] | index($ro.basis)) != null) and
+        (if ($ro | has("evidenceClass")) then
+           ($ro.evidenceClass | type == "string") and
+           (($evidence_classes | index($ro.evidenceClass)) != null) and
+           (if ($evidence_class_by_basis | has($ro.basis)) then
+              (($evidence_class_by_basis[$ro.basis] | index($ro.evidenceClass)) != null)
+            else $ro.evidenceClass == "none" end)
+         elif (($version | split(".") | map(sub("[^0-9].*$"; "") | tonumber? // 0)) >= [0,10,4]) then false
+         else true end)) and
       (.runOutcome.gateVerdict == "PASS" or .runOutcome.gateVerdict == "FAIL") and
       ((.runOutcome.verdict == "PASS") == (.runOutcome.gateVerdict == "PASS")) and
       (.runOutcome.planComplete | type == "boolean") and

@@ -65,14 +65,16 @@ jobs:
 
       - name: Run the externally pinned composite action
         id: pinned-axiom
-        # Pinned to the adapter main commit after PR #33/#34 (verification
-        # authority binding + subject-lock replay closure; full 64-hex SHA-256
-        # repo commit). The prior pin predated v0.10.3's SPEC_INJECTION basis
-        # vocabulary and the authority/replay-closure adapter behavior.
-        uses: Archright/Axiom_for_Github_Actions@df632726ac1a37ab7a402ab7bea905c899000f0a06857b6644c3eda88ae8813c
+        # Pinned to adapter main after PR #38/#39 (v0.10.3 pin, SPEC_INJECTION
+        # basis vocabulary, v0.10.3 acceptance evidence; full 64-hex SHA-256
+        # repo commit). The prior pin df63272 predated the SPEC_INJECTION basis
+        # vocabulary and the v0.10.3 release pin. The v0.10.4 pin branch adds
+        # evidenceClass validation in ci_contract.sh; the pinned consumer runs
+        # this recorded adapter commit against official v0.10.4.
+        uses: Archright/Axiom_for_Github_Actions@2b0758ac65b02ebd3986137f5cae2734391f552aea598e14b9038c7534521cfc
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.3
+          axiom-release-tag: v0.10.4
           proposals-path: .axiom-pinned/proposals.json
           subject-path: .axiom-pinned/subject
           artifact-name: axiom-diagnostic-pinned
@@ -137,6 +139,8 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # v0.10.4 (#1778): required closed evidenceClass; INCONCLUSIVE/NONE carries none.
+            jq -e '.runOutcome.evidenceClass == "none"' "$CI_RESULT_PATH" >/dev/null
             # The published canonical claim-form fixture must classify as a
             # recognized capability fact, never MALFORMED_CLAIM_IR.
             jq -e '(((.display // .reportJson.display).propositions) // [])[0].capability.reason == "CLAIM_LANE_NOT_EQUIPPED"' "$REPORT_PATH" >/dev/null
@@ -149,8 +153,8 @@ jobs:
             test "$DIAG_OMITTED" = "0"
             # P4 A2 optional evidence capsule (opt-in true, non-authority):
             # the pinned action (opt-in consumer) must emit the capsule summary
-            # and report the honest `not-produced` outcome on official v0.10.3,
-            # with verdict/exit above unchanged. The official v0.10.3 bundle
+            # and report the honest `not-produced` outcome on official v0.10.4,
+            # with verdict/exit above unchanged. The official v0.10.4 bundle
             # carries the capsule policy bytes, so the refusal is about replay
             # evidence (the smoke fixture has no replay-confirmed disproof and
             # the hosted runner provisions no Nim replay toolchain); every
@@ -173,13 +177,13 @@ jobs:
             # P4 B3 optional Evidence Bundle v2 (opt-in true, v0.9.0+):
             # non-authority. The pinned action (P4 B3 consumer) must emit the
             # bundle summary and report the honest `not-produced` outcome on
-            # official v0.10.3: the smoke fixture has no sealed canonicalEvidence
+            # official v0.10.4: the smoke fixture has no sealed canonicalEvidence
             # rows, so the canonical export is not attempted and the verify
             # step never runs. Every bundle output stays empty and verdict/exit
             # above remain unchanged.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "78788d32f778408396b46d3c23ee5f4333e1a6f39f7daa3e2c5229024ff3c8ef"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "cb289d22289c342998f176e27c377e777f3340235c8071a6db27ffdb3b10c5e1"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"

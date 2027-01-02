@@ -1,0 +1,137 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.10.4",
+    "binarySha256": "19772f7d5429c47d60cf22dee06aaaf1bf40a205a29572f5fea563ba7736c9fd"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "2f722c8d0ac91fdb395f1298cdac09d6b6df605698d0cceb2ff041348b4d1752"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2",
+    "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2",
+        "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "73cffc621b85e79fbf1ab74056ff73b859c562da42f875c27e09823acd85eae1",
+      "agent": {
+        "id": "axiom-local-smoke",
+        "version": "0.1.0"
+      },
+      "declaredSubject": {
+        "repository": "acme/subject",
+        "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2"
+      },
+      "target": "smoke::smoke",
+      "propositionCount": 1,
+      "propositions": [
+        {
+          "id": "smoke-1",
+          "form": "claim",
+          "target": "smoke::smoke",
+          "logic": "axiom-ir-v1"
+        }
+      ],
+      "overlaySpecRelPaths": [],
+      "overlaySpecSelections": [],
+      "specSelections": []
+    }
+  },
+  "runOutcome": {
+    "verdict": "INCONCLUSIVE",
+    "basis": "NONE",
+    "evidenceClass": "none",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": true,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "4d6fcf75459a9bebd2d460cf9ddb8a854b0b11fb59bee46aeef2272c67f01d01",
+    "executionConfigDigest": "3b3d5476524ff5f6ff6355f5212fd345ad57e1787a84a295737f26bc06b56437",
+    "toolchainIdentity": "nim-2.2.10|lean-4.33.0|z3-4.13.3|int64bit|linux-amd64|div=lean-floor/nim-trunc/coincident-nonneg-domain|rem=lean-emod/nim-mod/coincident-nonneg-dividend-domain|modelprofile=d2c44f569ef61e349a915582c4237b1b747df4d30a4701712178655bdd5bc44e/no-overflow-obligations/coincident-checked-wrap-domain",
+    "executionEpoch": "ea2a1f26efed10fc7516b858caa8192a4abcb366102b40cca695f821d955faa5",
+    "verifierBuildId": "20faea9050de6e666852c074e880aa4d5c5f0f57333a50535ebcf46041be04b0",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2",
+      "tree": "4cb1eb5aa394d456614422396b1d4b687a7adc78"
+    }
+  },
+  "exit": {
+    "axis": "UNRESOLVED",
+    "exitCode": 1
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [],
+    "propositionRollupSchemaVersion": "proposition-rollup-v1",
+    "propositions": [
+      {
+        "id": "smoke-1",
+        "capability": {
+          "status": "INCAPABLE",
+          "reason": "CLAIM_LANE_NOT_EQUIPPED"
+        },
+        "verification": {
+          "attempted": false,
+          "verdict": null
+        }
+      }
+    ]
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "73cffc621b85e79fbf1ab74056ff73b859c562da42f875c27e09823acd85eae1",
+    "agent": {
+      "id": "axiom-local-smoke",
+      "version": "0.1.0"
+    },
+    "declaredSubject": {
+      "repository": "acme/subject",
+      "commit": "42e22582c83ee9c5a67c915a693bb69f7ba34cf2"
+    },
+    "target": "smoke::smoke",
+    "propositionCount": 1,
+    "propositions": [
+      {
+        "id": "smoke-1",
+        "form": "claim",
+        "target": "smoke::smoke",
+        "logic": "axiom-ir-v1"
+      }
+    ],
+    "overlaySpecRelPaths": [],
+    "overlaySpecSelections": [],
+    "specSelections": []
+  }
+}
