@@ -616,6 +616,75 @@ the contract's replay lane when a replay-stamping spec is selected) before
   `tests/fixtures/core_evidence_class_v0.10.4.json`); the v0.10.3 enum manifest was
   re-vendored at v0.10.4 where `SPEC_INJECTION` remains.
 
+### Verified end-to-end on v0.10.4 (GitHub-hosted `ubuntu-24.04`)
+
+- **Official release**: https://github.com/Archright/Axiom/releases/tag/v0.10.4 — immutable,
+  author `axiom-release-authority[bot]`, published 2027-01-02T18:06:47Z, tag peel/source commit
+  `a33803d1f74589780fa6f67f2090a9711572bdd9`, release-ship run
+  https://github.com/Archright/Axiom/actions/runs/53335269181 success (validation-only run
+  https://github.com/Archright/Axiom/actions/runs/53334381745 success). Assets:
+  `axiom-bundle-v0.10.4-linux-x86_64.tar.gz` sha256 `8b31ea6f...`, `manifest.json` sha256
+  `39a208b3...`; the bundle attestation was verified by the Action against
+  `.github/workflows/release-ship.yml` on `refs/heads/main` (subject sha256 `8b31ea6f...`,
+  `sourceRepositoryDigest=a33803d1...`, invocation run `53335269181`). Manifest fields:
+  `binarySha256=19772f7d...`, `evidenceVerifierSha256=cb289d22...`,
+  `runtimeContractSha256=0823451b...`, `proofsPayloadSha256=b3832941...`,
+  `verifierBuildId=20faea90...`.
+- **Pin PR**: https://github.com/Archright/Axiom_for_Github_Actions/pull/40 (head `a2f1b74`,
+  merged as `d179a022608ade99c4fb729f16e341ba343857a1b3b3e7f6804309ef1accdb47`): CI run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53337952117 — Static
+  validation, Smoke run pinned Axiom release, Real public SHA-1 subject verification, Rust lane
+  pinned Axiom release all success. Artifacts from that run:
+  - `axiom-diagnostic-rust-lane`: `axiomRelease={tag: v0.10.4, manifestSha256: 39a208b3...,
+    tarballSha256: 8b31ea6f...}`; `runtimeLane=rust-lane`;
+    `runOutcome={verdict: PASS, basis: PROVEN, gateVerdict: PASS,
+    evidenceClass: fresh-verification}`; `verdictAuthority={valid: true, kind: scope-lock,
+    proposalsRole: advisory, scopeLock: {source: workspace, sha256: 30107d79...}, entries:
+    [{id: rust-lane-1, capabilityStatus: INCAPABLE, capabilityReason: CLAIM_LANE_NOT_EQUIPPED,
+    attempted: false, verdict: null}]}`; bundle verifier sha256 `cb289d22...`; `ax v0.10.4`;
+    unit `subset_crate::checked_add_u8` verified (`done: verified=1/1 failed=0 unknown=0 error=0`).
+  - `axiom-diagnostic-real-subject`: `axiomRelease.tag=v0.10.4`;
+    `runOutcome={verdict: FAIL, basis: DISPROVED, gateVerdict: FAIL,
+    differential: "defect-sat/control-unsat", evidenceClass: replay-confirmed}`;
+    `verdictAuthority={valid: true, kind: propositions, proposalsRole: authority, entries:
+    [{id: tw-1, capabilityStatus: CAPABLE, attempted: true, verdict: DISPROVED}]}`; replay
+    `dependencyRoots.source=subject-lock` (21 packages from `nix/libp2p.lock` at
+    `583f2c2e0bb005a82af40eed73d1dbb6ea798227`); capsule `produced` (export/verify `PASS`,
+    `capsuleIntegrity=PASS`, `claimStatus=UNKNOWN`, `assessmentCompleteness=COMPLETE`,
+    `provenanceAnchorStatus=UNKNOWN`); bundle `not-produced` (`no sealed canonicalEvidence rows
+    in the proof state`).
+  - `axiom-diagnostic-smoke`: `runOutcome={verdict: INCONCLUSIVE, basis: NONE,
+    evidenceClass: none}`; `verdictAuthority={valid: true, kind: propositions,
+    proposalsRole: authority, entries: [{id: smoke-1, capabilityStatus: INCAPABLE,
+    capabilityReason: CLAIM_LANE_NOT_EQUIPPED, attempted: false, verdict: null}]}`; bundle
+    verifier sha256 `cb289d22...`; capsule and bundle `not-produced`.
+- **Post-merge `main` `d179a02`**: CI run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53338356772 (all four jobs)
+  and Pinned Consumer run
+  https://github.com/Archright/Axiom_for_Github_Actions/actions/runs/53338356749 — green. The
+  Pinned Consumer pins this Action at `2b0758ac65b02ebd3986137f5cae2734391f552aea598e14b9038c7534521cfc`
+  (PR #38/#39 adapter) and runs it against `axiom-release-tag: v0.10.4`; its artifact
+  `axiom-diagnostic-pinned` records `axiomRelease={tag: v0.10.4, manifestSha256: 39a208b3...,
+  tarballSha256: 8b31ea6f...}`, `runOutcome={verdict: INCONCLUSIVE, basis: NONE,
+  evidenceClass: none}`, `verdictAuthority={valid: true, kind: propositions, proposalsRole:
+  authority, entries: [{id: pinned-1, capabilityStatus: INCAPABLE, capabilityReason:
+  CLAIM_LANE_NOT_EQUIPPED, attempted: false, verdict: null}]}`, bundle verifier sha256
+  `cb289d22...`, capsule and bundle `not-produced`.
+- **Evidence-class contract**: Core v0.10.4 (#1778, closing #1779) makes `runOutcome.evidenceClass`
+  a required closed-vocabulary field coupled to verdict/basis: `FAIL`/`DISPROVED` names
+  `replay-confirmed`/`solver-model`/`mixed`, `PASS`/`PROVEN` names
+  `fresh-verification`/`solver-proof`/`mixed`, and every other pair carries `none`.
+  `scripts/lib/ci_contract.sh` keeps accepting pre-v0.10.4 documents that omit the field, but
+  fails closed from v0.10.4 on a missing, unknown, or incoherent value with named reasons
+  (`RUN_OUTCOME_EVIDENCE_CLASS_MISSING`/`_UNKNOWN`/`_MISMATCH`); the drift guards in
+  `tests/test_ci_contract.sh` compare both vocabularies and their coupling against
+  `tests/fixtures/core_run_verdict_basis_v0.10.4.json` and
+  `tests/fixtures/core_evidence_class_v0.10.4.json`.
+- **Fix inclusion**: the v0.10.4 code fixes are #1775 (certificate identity /
+  `CERT_NO_BODY_FOR_TARGET`), #1778 (closing #1779; claim accounting and `evidenceClass`), and
+  #1785-#1792 (source-grounded claim-v2 prove/replay slices for #1783). #1781 (`SPEC_INJECTION`)
+  was already in v0.10.3 and is not claimed as new in v0.10.4.
+
 ## What this Action does not do
 
 - It does **not** implement a GitHub App, a SaaS service, a dashboard, or a server. It
