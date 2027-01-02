@@ -159,7 +159,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.3
+          axiom-release-tag: v0.10.4
           proposals-path: .axiom-ci/proposals.json
           subject-path: .axiom-ci/subject
           artifact-name: axiom-diagnostic-smoke
@@ -225,6 +225,8 @@ jobs:
             jq -e --arg v "$VERDICT" '.runOutcome.verdict == $v' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subjectStatus.matchesCurrent == true' "$CI_RESULT_PATH" >/dev/null
             jq -e '.subject.bindingMode == "execution-bound"' "$CI_RESULT_PATH" >/dev/null
+            # v0.10.4 (#1778): required closed evidenceClass; INCONCLUSIVE/NONE carries none.
+            jq -e '.runOutcome.evidenceClass == "none"' "$CI_RESULT_PATH" >/dev/null
             # Verification authority (issue #29): this lane is proposition-driven.
             # The propositions document is the authority; the record is projected
             # verbatim from Core's display rollup and bound to the artifacts.
@@ -286,7 +288,7 @@ jobs:
             # output stays empty.
             jq -e '.bundle != null' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             jq -e '.bundle.optIn == true and .bundle.supported == true and .bundle.attempted == true' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
-            jq -e '.bundle.verifier.sha256 == "78788d32f778408396b46d3c23ee5f4333e1a6f39f7daa3e2c5229024ff3c8ef"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
+            jq -e '.bundle.verifier.sha256 == "cb289d22289c342998f176e27c377e777f3340235c8071a6db27ffdb3b10c5e1"' "$RUNNER_TEMP/axiom-diagnostic/diagnostic.json" >/dev/null
             test "$BUNDLE_STATUS" = "not-produced"
             test -z "$BUNDLE_PATH"
             test -z "$BUNDLE_VERIFY_EXIT"
@@ -371,7 +373,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.3
+          axiom-release-tag: v0.10.4
           proposals-path: .axiom-ci/real-proposals.json
           subject-path: .axiom-ci/real-subject
           subject-repository: iftech/nim-libp2p
@@ -457,6 +459,8 @@ jobs:
             # replay-confirmed disproof; a display-only DISPROVED with basis=NONE
             # means the pinned bundle predates the evidence gate and must fail.
             jq -e '.runOutcome.basis == "DISPROVED"' "$CI_RESULT_PATH" >/dev/null
+            # v0.10.4 (#1778): lane FAIL/DISPROVED must name its establishing class.
+            jq -e '.runOutcome.evidenceClass == "replay-confirmed"' "$CI_RESULT_PATH" >/dev/null
             # The replay dependency closure is derived from the subject's own
             # lock (nix/libp2p.lock, Nimble schema v2) by the Action itself:
             # no workflow-local pin list and no AXIOM_REPLAY_DEP_PATHS override.
@@ -662,12 +666,12 @@ jobs:
               f.write("\n")
           PY
 
-      - name: Run Axiom composite action (v0.10.3 rust-lane)
+      - name: Run Axiom composite action (v0.10.4 rust-lane)
         id: run-axiom
         uses: ./
         continue-on-error: true
         with:
-          axiom-release-tag: v0.10.3
+          axiom-release-tag: v0.10.4
           proposals-path: .axiom-ci/rust-proposals.json
           subject-path: .axiom-ci/rust-subject
           subject-repository: ${{ github.repository }}
@@ -695,6 +699,7 @@ jobs:
           lock_sha="$(sha256sum .axiom-ci/rust-subject/data/verification_scope.lock | awk '{print $1}')"
           jq -e '.schemaVersion == "axiom.ci-result.v1"' "$CI_RESULT_PATH" >/dev/null
           jq -e '.runOutcome.verdict == "PASS" and .runOutcome.gateVerdict == "PASS"' "$CI_RESULT_PATH" >/dev/null
+          jq -e '.runOutcome.basis == "PROVEN" and .runOutcome.evidenceClass == "fresh-verification"' "$CI_RESULT_PATH" >/dev/null
           jq -e --arg repo "$GITHUB_REPOSITORY" --arg commit "$subject_commit" '
             .subjectStatus.matchesCurrent == true and
             .subject.bindingMode == "execution-bound" and

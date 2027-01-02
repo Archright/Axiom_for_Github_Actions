@@ -372,8 +372,17 @@ Activated only when the verified release manifest carries a 64-hex
      `SPEC_INJECTION` is the v0.10.3+ fail-closed `FAIL` basis when a
      differential control carrier was SAT — the indictment is the spec
      injection, not the subject; `NONE` is `FAIL` without established disproof
-     evidence), and `BLOCKED`/`INCONCLUSIVE` accept only `NONE`; `gateVerdict`
-     consistent with verdict, boolean completeness fields, array
+     evidence), and `BLOCKED`/`INCONCLUSIVE` accept only `NONE`;
+   - from v0.10.4 (#1778) the required `runOutcome.evidenceClass` field is
+     checked against its closed vocabulary (`none`, `fresh-verification`,
+     `replay-confirmed`, `solver-model`, `solver-proof`, `mixed`) and must be
+     coherent with the verdict/basis pair: `FAIL`/`DISPROVED` names an
+     establishing class (`replay-confirmed`, `solver-model`, or `mixed`),
+     `PASS`/`PROVEN` names a proof class (`fresh-verification`, `solver-proof`,
+     or `mixed`), and every other verdict/basis carries `none`. Documents
+     from releases before v0.10.4 omit the field and stay valid for their own
+     release version;
+   - `gateVerdict` consistent with verdict, boolean completeness fields, array
      `reuseConditions`, object `executionIdentity`,
      `exit.exitCode` 0/1 consistent with verdict, and `exit.axis` consistent
      with `exitCode`;
@@ -384,8 +393,11 @@ Activated only when the verified release manifest carries a 64-hex
    and fails closed (`verdict=UNKNOWN`, `ci-result-path` empty, non-zero adapter
    exit). A `runOutcome.verdict`/`basis` vocabulary or coupling violation is
    reported with a named reason (`RUN_OUTCOME_VERDICT_UNKNOWN`,
-   `RUN_OUTCOME_BASIS_UNKNOWN`, or `RUN_OUTCOME_VERDICT_BASIS_MISMATCH`); the
-   accepted vocabulary is drift-guarded against Core's `RunVerdictBasis` enum.
+   `RUN_OUTCOME_BASIS_UNKNOWN`, or `RUN_OUTCOME_VERDICT_BASIS_MISMATCH`), and an
+   `evidenceClass` violation is reported as `RUN_OUTCOME_EVIDENCE_CLASS_MISSING`,
+   `RUN_OUTCOME_EVIDENCE_CLASS_UNKNOWN`, or
+   `RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH`; the accepted vocabularies are
+   drift-guarded against Core's `RunVerdictBasis` and `EvidenceClass` enums.
 
 If `ax prove` exits 2, 3, or 4 in `ci-result` mode, `ax report --ci-result` is
 not invoked and the mechanical exit projection applies (`INTERNAL_ERROR`,

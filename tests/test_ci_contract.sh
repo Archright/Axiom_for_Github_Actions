@@ -49,6 +49,12 @@ V0102_BIN=e34743ccea9fd45d07181c0bd7541472cec15a78d352247d970b4a562e0610f5
 V0102_REPO=iftech/nim-libp2p
 V0102_COMMIT=583f2c2e0bb005a82af40eed73d1dbb6ea798227
 DISPROVED_JSON="$FIXTURES/ci_result_v0.10.2_disproved.json"
+V0104_VER=0.10.4
+V0104_BIN=19772f7d5429c47d60cf22dee06aaaf1bf40a205a29572f5fea563ba7736c9fd
+V0104_REPO=iftech/nim-libp2p
+V0104_COMMIT=583f2c2e0bb005a82af40eed73d1dbb6ea798227
+DISPROVED_V0104_JSON="$FIXTURES/ci_result_v0.10.4_disproved.json"
+SMOKE_V0104_JSON="$FIXTURES/ci_result_v0.10.4_smoke_inconclusive.json"
 
 expect_pass "valid execution-bound PASS document" \
   ci_result_validate "$PASS_JSON" "$VER" "$BIN" "$REPO" "$COMMIT" execution-bound
@@ -251,6 +257,133 @@ expect_fail_reason "rejects BLOCKED/SPEC_INJECTION with named coupling reason" \
   "RUN_OUTCOME_VERDICT_BASIS_MISMATCH" \
   ci_result_validate "$TMP/v0103_blocked_spec_injection.json" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
 
+# Core v0.10.4 (#1778) makes runOutcome.evidenceClass a required field with a
+# closed vocabulary coherent with verdict/basis: FAIL/DISPROVED names an
+# establishing class (replay-confirmed/solver-model/mixed), PASS/PROVEN names a
+# proof class (fresh-verification/solver-proof/mixed), and every other
+# verdict/basis carries none. Pre-v0.10.4 documents that omit the field stay
+# valid for their own release version (the captured v0.10.2 fixture above is
+# still accepted); a v0.10.4+ document that omits it fails closed with a named
+# reason, as does an unknown class or an incoherent class.
+# ci_result_v0.10.4_disproved.json mirrors the captured v0.10.2 golden
+# document with the v0.10.4 manifest producer identity (axiomVersion 0.10.4,
+# binarySha256 19772f7d...) and the v0.10.4 evidenceClass replay-confirmed.
+# ci_result_v0.10.4_smoke_inconclusive.json was captured verbatim from the
+# official v0.10.4 release on a SHA-1 smoke fixture (INCONCLUSIVE/NONE/none).
+expect_pass "accepts v0.10.4 FAIL/DISPROVED fixture (evidenceClass replay-confirmed)" \
+  ci_result_validate "$DISPROVED_V0104_JSON" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+[ "$(ci_result_verdict "$DISPROVED_V0104_JSON")" = "FAIL" ] \
+  && ok "verdict prints FAIL verbatim for v0.10.4 DISPROVED fixture" \
+  || bad "verdict prints FAIL verbatim for v0.10.4 DISPROVED fixture"
+
+SMOKE_COMMIT="$(jq -r '.subject.commit' "$SMOKE_V0104_JSON")"
+SMOKE_REPO="$(jq -r '.subject.repository' "$SMOKE_V0104_JSON")"
+expect_pass "accepts captured official v0.10.4 smoke INCONCLUSIVE/NONE/none fixture" \
+  ci_result_validate "$SMOKE_V0104_JSON" "$V0104_VER" "$V0104_BIN" "$SMOKE_REPO" "$SMOKE_COMMIT" execution-bound
+[ "$(ci_result_verdict "$SMOKE_V0104_JSON")" = "INCONCLUSIVE" ] \
+  && ok "verdict prints INCONCLUSIVE verbatim for captured v0.10.4 smoke fixture" \
+  || bad "verdict prints INCONCLUSIVE verbatim for captured v0.10.4 smoke fixture"
+
+jq 'del(.runOutcome.evidenceClass)' "$DISPROVED_V0104_JSON" > "$TMP/v0104_disproved_missing_class.json"
+expect_fail_reason "rejects v0.10.4 FAIL/DISPROVED without runOutcome.evidenceClass" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISSING" \
+  ci_result_validate "$TMP/v0104_disproved_missing_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq 'del(.runOutcome.evidenceClass)' "$SMOKE_V0104_JSON" > "$TMP/v0104_smoke_missing_class.json"
+expect_fail_reason "rejects captured v0.10.4 smoke document when evidenceClass is removed" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISSING" \
+  ci_result_validate "$TMP/v0104_smoke_missing_class.json" "$V0104_VER" "$V0104_BIN" "$SMOKE_REPO" "$SMOKE_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "solver-model"' "$DISPROVED_V0104_JSON" > "$TMP/v0104_disproved_solver_model.json"
+expect_pass "accepts v0.10.4 FAIL/DISPROVED with evidenceClass solver-model (claim path)" \
+  ci_result_validate "$TMP/v0104_disproved_solver_model.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "mixed"' "$DISPROVED_V0104_JSON" > "$TMP/v0104_disproved_mixed.json"
+expect_pass "accepts v0.10.4 FAIL/DISPROVED with evidenceClass mixed" \
+  ci_result_validate "$TMP/v0104_disproved_mixed.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "none"' "$DISPROVED_V0104_JSON" > "$TMP/v0104_disproved_none_class.json"
+expect_fail_reason "rejects v0.10.4 DISPROVED with non-establishing evidenceClass none" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH" \
+  ci_result_validate "$TMP/v0104_disproved_none_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "solver-proof"' "$DISPROVED_V0104_JSON" > "$TMP/v0104_disproved_wrong_class.json"
+expect_fail_reason "rejects v0.10.4 DISPROVED with PASS-only evidenceClass solver-proof" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH" \
+  ci_result_validate "$TMP/v0104_disproved_wrong_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "telemetry"' "$DISPROVED_V0104_JSON" > "$TMP/v0104_unknown_class.json"
+expect_fail_reason "rejects v0.10.4 unknown evidenceClass value with named reason" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_UNKNOWN" \
+  ci_result_validate "$TMP/v0104_unknown_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "PASS"
+    | .runOutcome.basis = "PROVEN"
+    | .runOutcome.evidenceClass = "fresh-verification"
+    | .runOutcome.gateVerdict = "PASS"
+    | .runOutcome.verificationComplete = true
+    | .exit.axis = "CONTINUE"
+    | .exit.exitCode = 0' "$DISPROVED_V0104_JSON" > "$TMP/v0104_pass_proven_fresh.json"
+expect_pass "accepts v0.10.4 PASS/PROVEN with evidenceClass fresh-verification" \
+  ci_result_validate "$TMP/v0104_pass_proven_fresh.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "solver-proof"' "$TMP/v0104_pass_proven_fresh.json" > "$TMP/v0104_pass_proven_solver.json"
+expect_pass "accepts v0.10.4 PASS/PROVEN with evidenceClass solver-proof (claim path)" \
+  ci_result_validate "$TMP/v0104_pass_proven_solver.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "none"' "$TMP/v0104_pass_proven_fresh.json" > "$TMP/v0104_pass_proven_none.json"
+expect_fail_reason "rejects v0.10.4 PROVEN with evidenceClass none" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH" \
+  ci_result_validate "$TMP/v0104_pass_proven_none.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "replay-confirmed"' "$TMP/v0104_pass_proven_fresh.json" > "$TMP/v0104_pass_proven_wrong_class.json"
+expect_fail_reason "rejects v0.10.4 PROVEN with FAIL-only evidenceClass replay-confirmed" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH" \
+  ci_result_validate "$TMP/v0104_pass_proven_wrong_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "REUSED" | .runOutcome.evidenceClass = "none"' "$TMP/v0104_pass_proven_fresh.json" \
+  > "$TMP/v0104_pass_reused_none.json"
+expect_pass "accepts v0.10.4 PASS/REUSED with evidenceClass none" \
+  ci_result_validate "$TMP/v0104_pass_reused_none.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "SPEC_INJECTION" | .runOutcome.evidenceClass = "none" | .runOutcome.differential = "control-sat"' \
+  "$DISPROVED_V0104_JSON" > "$TMP/v0104_fail_spec_injection_none.json"
+expect_pass "accepts v0.10.4 FAIL/SPEC_INJECTION with evidenceClass none" \
+  ci_result_validate "$TMP/v0104_fail_spec_injection_none.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.basis = "NONE" | .runOutcome.evidenceClass = "none"' \
+  "$DISPROVED_V0104_JSON" > "$TMP/v0104_fail_none_class.json"
+expect_pass "accepts v0.10.4 FAIL/NONE with evidenceClass none" \
+  ci_result_validate "$TMP/v0104_fail_none_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "INCONCLUSIVE"
+    | .runOutcome.basis = "NONE"
+    | .runOutcome.evidenceClass = "none"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "UNRESOLVED"
+    | .exit.exitCode = 1' "$DISPROVED_V0104_JSON" > "$TMP/v0104_inconclusive_none.json"
+expect_pass "accepts v0.10.4 INCONCLUSIVE/NONE with evidenceClass none (PASSED_UNSEALED fail-closed)" \
+  ci_result_validate "$TMP/v0104_inconclusive_none.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.evidenceClass = "replay-confirmed"' "$TMP/v0104_inconclusive_none.json" > "$TMP/v0104_inconclusive_wrong_class.json"
+expect_fail_reason "rejects v0.10.4 INCONCLUSIVE with establishing evidenceClass" \
+  "RUN_OUTCOME_EVIDENCE_CLASS_MISMATCH" \
+  ci_result_validate "$TMP/v0104_inconclusive_wrong_class.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+jq '.runOutcome.verdict = "BLOCKED"
+    | .runOutcome.basis = "NONE"
+    | .runOutcome.evidenceClass = "none"
+    | .runOutcome.gateVerdict = "FAIL"
+    | .runOutcome.verificationComplete = false
+    | .exit.axis = "BLOCK"
+    | .exit.exitCode = 1' "$DISPROVED_V0104_JSON" > "$TMP/v0104_blocked_none.json"
+expect_pass "accepts v0.10.4 BLOCKED/NONE with evidenceClass none" \
+  ci_result_validate "$TMP/v0104_blocked_none.json" "$V0104_VER" "$V0104_BIN" "$V0104_REPO" "$V0104_COMMIT" execution-bound
+
+expect_pass "keeps accepting a pre-v0.10.4 document that omits evidenceClass (v0.10.2 fixture)" \
+  ci_result_validate "$DISPROVED_JSON" "$V0102_VER" "$V0102_BIN" "$V0102_REPO" "$V0102_COMMIT" execution-bound
+
 # Static binding document accepted only in static mode
 jq '
   .subject.repository = null |
@@ -391,11 +524,12 @@ jq '.lanes = ["counterexample-replay", "rust-lane"]' "$TMP/pre_rust_replay_lanes
 expect_fail "multi-lane order must match the requested lane list" \
   runtime_preflight_validate "$TMP/pre_rust_replay_lanes_reordered.json" "$VER" linux-x86_64 "rust-lane,counterexample-replay"
 
-# Drift guard: Core's closed RunVerdictBasis enum (vendored manifest at
-# Core v0.10.3 source commit 03f0c117) must match the accepted basis vocabulary
+# Drift guard: Core's closed RunVerdictBasis and EvidenceClass enums (vendored
+# manifests at Core v0.10.4 source commit) must match the accepted vocabularies
 # encoded in scripts/lib/ci_contract.sh. If Core adds an enum value, update both
-# the manifest and CI_RESULT_BASIS_BY_VERDICT together; no network is used.
-CORE_BASIS_MANIFEST="$FIXTURES/core_run_verdict_basis_v0.10.3.json"
+# the manifest and CI_RESULT_BASIS_BY_VERDICT / CI_RESULT_EVIDENCE_CLASSES /
+# CI_RESULT_EVIDENCE_CLASS_BY_BASIS together; no network is used.
+CORE_BASIS_MANIFEST="$FIXTURES/core_run_verdict_basis_v0.10.4.json"
 if jq -e '.values as $v | ($v | type == "array") and ($v | length > 0) and (($v | unique | length) == ($v | length))' "$CORE_BASIS_MANIFEST" >/dev/null; then
   ok "drift guard: Core basis vocabulary manifest is well-formed"
 else
@@ -411,6 +545,50 @@ else
   else
     bad "drift guard: validator basis vocabulary drifted from Core RunVerdictBasis enum (core=$expected_basis_set validator=$actual_basis_set)"
   fi
+fi
+
+CORE_EVIDENCE_CLASS_MANIFEST="$FIXTURES/core_evidence_class_v0.10.4.json"
+if jq -e '.values as $v | ($v | type == "array") and ($v | length > 0) and (($v | unique | length) == ($v | length))' "$CORE_EVIDENCE_CLASS_MANIFEST" >/dev/null; then
+  ok "drift guard: Core evidence-class vocabulary manifest is well-formed"
+else
+  bad "drift guard: Core evidence-class vocabulary manifest is malformed"
+fi
+if [ -z "${CI_RESULT_EVIDENCE_CLASSES:-}" ]; then
+  bad "drift guard: CI_RESULT_EVIDENCE_CLASSES missing from scripts/lib/ci_contract.sh"
+else
+  expected_class_set="$(jq -r '.values | sort | join(",")' "$CORE_EVIDENCE_CLASS_MANIFEST")"
+  actual_class_set="$(printf '%s' "$CI_RESULT_EVIDENCE_CLASSES" | jq -r 'unique | sort | join(",")')"
+  if [ "$expected_class_set" = "$actual_class_set" ]; then
+    ok "drift guard: validator evidence-class vocabulary matches Core EvidenceClass enum ($actual_class_set)"
+  else
+    bad "drift guard: validator evidence-class vocabulary drifted from Core EvidenceClass enum (core=$expected_class_set validator=$actual_class_set)"
+  fi
+fi
+if jq -e '
+  . as $m |
+  ([ $m.classes | to_entries[] | .value[] ] | unique | sort) as $map_union |
+  ($m.classes | keys | sort) as $map_basis |
+  (($map_basis == ($m.verdict_basis | sort)) and
+   ($map_union == (($m.values - [$m.non_establishing_class]) | sort)) and
+   ($m.non_establishing_class | type == "string") and
+   (($m.values | index($m.non_establishing_class)) != null) and
+   (all($m.classes | to_entries[] | .value[]; . != $m.non_establishing_class)))
+' "$CORE_EVIDENCE_CLASS_MANIFEST" >/dev/null 2>&1; then
+
+  ok "drift guard: Core evidence-class manifest coupling is well-formed"
+else
+  bad "drift guard: Core evidence-class manifest coupling is malformed"
+fi
+if [ -n "${CI_RESULT_EVIDENCE_CLASS_BY_BASIS:-}" ]; then
+  expected_coupling_set="$(jq -r '.classes | to_entries | sort_by(.key) | map("\(.key)=\(.value | sort | join("+"))") | join(";")' "$CORE_EVIDENCE_CLASS_MANIFEST")"
+  actual_coupling_set="$(printf '%s' "$CI_RESULT_EVIDENCE_CLASS_BY_BASIS" | jq -r 'to_entries | sort_by(.key) | map("\(.key)=\(.value | sort | join("+"))") | join(";")')"
+  if [ "$expected_coupling_set" = "$actual_coupling_set" ]; then
+    ok "drift guard: validator evidence-class coupling matches Core EvidenceClass manifest ($actual_coupling_set)"
+  else
+    bad "drift guard: validator evidence-class coupling drifted from Core EvidenceClass manifest (core=$expected_coupling_set validator=$actual_coupling_set)"
+  fi
+else
+  bad "drift guard: CI_RESULT_EVIDENCE_CLASS_BY_BASIS missing from scripts/lib/ci_contract.sh"
 fi
 
 if [ "$failures" -ne 0 ]; then
